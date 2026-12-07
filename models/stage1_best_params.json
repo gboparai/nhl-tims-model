@@ -1,0 +1,15 @@
+{
+  "objective": "binary:logistic",
+  "eval_metric": "logloss",
+  "tree_method": "hist",
+  "random_state": 42,
+  "n_estimators": 515,
+  "learning_rate": 0.02169665321180868,
+  "max_depth": 5,
+  "min_child_weight": 89,
+  "subsample": 0.6646990594339345,
+  "colsample_bytree": 0.9363130824940513,
+  "gamma": 6.313496175208359,
+  "reg_alpha": 7.56829206016762,
+  "reg_lambda": 17.820297662059364
+}

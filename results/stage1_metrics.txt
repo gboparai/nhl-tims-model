@@ -1,0 +1,16 @@
+STAGE 1 EVALUATION SUMMARY
+Selected Model : tuned_xgb_isotonic
+Split Rows     : fit=158,543 | calib=22,993 | holdout=84,636
+
+Holdout Overall:
+  logistic_regression      n=84,636  AUC=0.7009  LogLoss=0.3913  Brier=0.1196  Calib=97.9%
+  baseline_xgb_raw         n=84,636  AUC=0.6909  LogLoss=0.3950  Brier=0.1206  Calib=97.2%
+  baseline_xgb_isotonic    n=84,636  AUC=0.6903  LogLoss=0.3966  Brier=0.1207  Calib=97.1%
+  tuned_xgb_raw            n=84,636  AUC=0.7000  LogLoss=0.3915  Brier=0.1196  Calib=98.2%
+  tuned_xgb_isotonic       n=84,636  AUC=0.6994  LogLoss=0.3923  Brier=0.1197  Calib=96.8%
+
+Holdout Tims Slates:
+  all_tiers    n=30,606  Goal%=0.172  AUC=0.6935  LogLoss=0.4254  Calib=95.6%
+  pick_1       n=10,293  Goal%=0.263  AUC=0.6089  LogLoss=0.5634  Calib=96.9%
+  pick_2       n=9,924  Goal%=0.167  AUC=0.6234  LogLoss=0.4391  Calib=90.6%
+  pick_3       n=10,389  Goal%=0.085  AUC=0.6794  LogLoss=0.2754  Calib=100.7%

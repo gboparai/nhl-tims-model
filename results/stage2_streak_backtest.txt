@@ -1,0 +1,13 @@
+STAGE 2 (KERAS RESIDUAL + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)
+Slates: 941 | Total P1xP2xP3 Combos: 923,101
+Best Keras Params: {'n_layers': 1, 'units': 128, 'activation': 'silu', 'dropout': 0.016257644451999204, 'l2_reg': 0.0006647135865318024, 'learning_rate': 0.0004847032614859306, 'delta_scale': 0.1922835354404317}
+
+Combo-Level OOF Metrics:
+  Analytical Indep  : AUC=0.5849 LogLoss=0.6767 Brier=0.2419
+  Keras Residual OOF: AUC=0.5850 LogLoss=0.6767 Brier=0.2418
+
+Daily & 7-Day Rolling Streak Results:
+  Random Combo Daily Hit : 54.62%
+  Stage 1 Indep Top-1    : daily=64.72% | 7-day streak=5.13% (48/935)
+  Keras Residual Top-1   : daily=64.82% | 7-day streak=5.24% (49/935)
+  Keras ListNet Top-1    : daily=62.91% | 7-day streak=3.85% (36/935)

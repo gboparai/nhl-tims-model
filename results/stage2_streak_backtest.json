@@ -1,0 +1,50 @@
+{
+  "keras_best_params": {
+    "n_layers": 1,
+    "units": 128,
+    "activation": "silu",
+    "dropout": 0.016257644451999204,
+    "l2_reg": 0.0006647135865318024,
+    "learning_rate": 0.0004847032614859306,
+    "delta_scale": 0.1922835354404317
+  },
+  "combo_metrics": {
+    "n_combos": 923101,
+    "n_slates": 941,
+    "base_any_scored_rate": 0.5484,
+    "analytical_indep": {
+      "roc_auc": 0.5849,
+      "log_loss": 0.6767,
+      "brier_score": 0.2419
+    },
+    "keras_residual_oof": {
+      "roc_auc": 0.585,
+      "log_loss": 0.6767,
+      "brier_score": 0.2418
+    }
+  },
+  "streak_backtest": {
+    "random_combo_expected_daily_hit": 0.5462,
+    "stage1_indep_top1": {
+      "days": 941,
+      "daily_hit_rate": 0.6472,
+      "windows_7d": 935,
+      "streak_7d_wins": 48,
+      "streak_7d_rate": 0.0513
+    },
+    "keras_residual_top1": {
+      "days": 941,
+      "daily_hit_rate": 0.6482,
+      "windows_7d": 935,
+      "streak_7d_wins": 49,
+      "streak_7d_rate": 0.0524
+    },
+    "keras_listnet_top1": {
+      "days": 941,
+      "daily_hit_rate": 0.6291,
+      "windows_7d": 935,
+      "streak_7d_wins": 36,
+      "streak_7d_rate": 0.0385
+    }
+  }
+}
