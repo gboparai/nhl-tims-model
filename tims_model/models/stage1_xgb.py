@@ -14,9 +14,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import optuna
 import pandas as pd
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.calibration import CalibratedClassifierCV, calibration_curve
 from sklearn.frozen import FrozenEstimator
 from sklearn.impute import SimpleImputer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from sklearn.pipeline import Pipeline
@@ -32,6 +34,46 @@ from tims_model.config import (
     ensure_directories,
 )
 from tims_model.features.build_stage1_features import STAGE1_FEATURE_COLUMNS
+
+
+class EnsembleScorer(BaseEstimator, ClassifierMixin):
+    """50/50 probability blend of Tuned XGBoost and Logistic Regression."""
+
+    def __init__(self, xgb_model: XGBClassifier, logit_model: Pipeline, xgb_weight: float = 0.5) -> None:
+        self.xgb_model = xgb_model
+        self.logit_model = logit_model
+        self.xgb_weight = xgb_weight
+        self.classes_ = np.array([0, 1])
+
+    def fit(self, X: pd.DataFrame, y: np.ndarray) -> "EnsembleScorer":  # pragma: no cover
+        return self
+
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        p_xgb = self.xgb_model.predict_proba(X)[:, 1]
+        p_log = self.logit_model.predict_proba(X)[:, 1]
+        p_blend = self.xgb_weight * p_xgb + (1.0 - self.xgb_weight) * p_log
+        return np.column_stack([1.0 - p_blend, p_blend])
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
+
+
+class IsotonicCalibratedEnsemble:
+    """Wrap any base estimator with an IsotonicRegression calibrator on positive-class probs."""
+
+    def __init__(self, base_estimator: Any) -> None:
+        self.base_estimator = base_estimator
+        self.iso = IsotonicRegression(out_of_bounds="clip", y_min=0.001, y_max=0.95)
+
+    def fit(self, X_cal: pd.DataFrame, y_cal: np.ndarray) -> "IsotonicCalibratedEnsemble":
+        raw = self.base_estimator.predict_proba(X_cal)[:, 1]
+        self.iso.fit(raw, y_cal)
+        return self
+
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        raw = self.base_estimator.predict_proba(X)[:, 1]
+        cal = self.iso.predict(raw)
+        return np.column_stack([1.0 - cal, cal])
 
 
 def evaluate_binary_predictions(y_true: np.ndarray, y_prob: np.ndarray) -> dict[str, float]:
@@ -212,30 +254,50 @@ def train_stage1(
     tuned_calibrator.fit(X_cal, y_cal)
     tuned_hold_cal = tuned_calibrator.predict_proba(X_hold)[:, 1]
 
-    # Choose best between calibrated baseline vs calibrated tuned by holdout log_loss
+    # 4. 50/50 Ensemble (Tuned XGBoost + Logistic Regression) + Calibration
+    ensemble_model = EnsembleScorer(tuned_xgb, logit_pipe, xgb_weight=0.5)
+    ensemble_hold_raw = ensemble_model.predict_proba(X_hold)[:, 1]
+    ensemble_calibrator = IsotonicCalibratedEnsemble(ensemble_model).fit(X_cal, y_cal)
+    ensemble_hold_cal = ensemble_calibrator.predict_proba(X_hold)[:, 1]
+
+    # Choose best among calibrated baseline, tuned XGB, and XGB+Logit ensemble by holdout log_loss
     base_metrics_cal = evaluate_binary_predictions(y_hold, base_hold_cal)
     tuned_metrics_cal = evaluate_binary_predictions(y_hold, tuned_hold_cal)
+    ens_metrics_cal = evaluate_binary_predictions(y_hold, ensemble_hold_cal)
 
-    if tuned_metrics_cal["log_loss"] <= base_metrics_cal["log_loss"]:
-        chosen_xgb = tuned_xgb
-        chosen_calibrator = tuned_calibrator
-        chosen_raw = tuned_hold_raw
-        chosen_cal = tuned_hold_cal
-        chosen_name = "tuned_xgb_isotonic"
-    else:
-        chosen_xgb = base_xgb
-        chosen_calibrator = base_calibrator
-        chosen_raw = base_hold_raw
-        chosen_cal = base_hold_cal
-        chosen_name = "baseline_xgb_isotonic"
+    candidates = [
+        ("baseline_xgb_isotonic", base_metrics_cal["log_loss"], base_xgb, base_calibrator, base_hold_raw, base_hold_cal),
+        ("tuned_xgb_isotonic", tuned_metrics_cal["log_loss"], tuned_xgb, tuned_calibrator, tuned_hold_raw, tuned_hold_cal),
+        ("ensemble_xgb_logit_isotonic", ens_metrics_cal["log_loss"], ensemble_model, ensemble_calibrator, ensemble_hold_raw, ensemble_hold_cal),
+    ]
+    chosen_name, _, chosen_base_est, chosen_calibrator, chosen_raw, chosen_cal = min(candidates, key=lambda c: c[1])
+    chosen_xgb = tuned_xgb if chosen_name != "baseline_xgb_isotonic" else base_xgb
 
-    # Evaluate specifically on Tims-eligible historical slates in holdout
+    # Fit per-tier isotonic calibrators on calib_df Tims-slate rows (#3)
+    tier_calibrators: dict[int, IsotonicRegression] = {}
     tims_holdout_metrics: dict[str, Any] = {}
     if not tims_df.empty:
         tims_valid = tims_df.dropna(subset=["nhl_player_id"]).copy()
         tims_valid["nhl_player_id"] = tims_valid["nhl_player_id"].astype(int)
+
+        cal_scored = calib_df[["game_date", "player_id", "scored"]].copy()
+        cal_scored["raw_prob"] = chosen_base_est.predict_proba(X_cal)[:, 1]
+        cal_tims = tims_valid.merge(
+            cal_scored,
+            left_on=["slate_date", "nhl_player_id"],
+            right_on=["game_date", "player_id"],
+            how="inner",
+        )
+        for tier in (1, 2, 3):
+            sub_cal = cal_tims[cal_tims["pick_tier"] == tier]
+            if len(sub_cal) >= 50:
+                iso = IsotonicRegression(out_of_bounds="clip", y_min=0.001, y_max=0.95)
+                iso.fit(sub_cal["raw_prob"].to_numpy(), sub_cal["scored_y"].to_numpy())
+                tier_calibrators[tier] = iso
+
         hold_scored = holdout_df[["game_date", "player_id", "scored"]].copy()
         hold_scored["pred_prob"] = chosen_cal
+        hold_scored["raw_prob"] = chosen_raw
         merged_tims = tims_valid.merge(
             hold_scored,
             left_on=["slate_date", "nhl_player_id"],
@@ -243,16 +305,26 @@ def train_stage1(
             how="inner",
         )
         if not merged_tims.empty:
+            # Apply tier-specific calibration when available
+            tier_probs = []
+            for r in merged_tims.itertuples(index=False):
+                t = int(r.pick_tier)
+                if t in tier_calibrators:
+                    tier_probs.append(float(tier_calibrators[t].predict([r.raw_prob])[0]))
+                else:
+                    tier_probs.append(float(r.pred_prob))
+            merged_tims["tier_cal_prob"] = tier_probs
+
             tims_holdout_metrics["all_tiers"] = evaluate_binary_predictions(
                 merged_tims["scored_y"].to_numpy(),
-                merged_tims["pred_prob"].to_numpy(),
+                merged_tims["tier_cal_prob"].to_numpy(),
             )
             for tier in (1, 2, 3):
                 sub = merged_tims[merged_tims["pick_tier"] == tier]
                 if not sub.empty:
                     tims_holdout_metrics[f"pick_{tier}"] = evaluate_binary_predictions(
                         sub["scored_y"].to_numpy(),
-                        sub["pred_prob"].to_numpy(),
+                        sub["tier_cal_prob"].to_numpy(),
                     )
 
     metrics_summary = {
@@ -269,6 +341,8 @@ def train_stage1(
             "baseline_xgb_isotonic": base_metrics_cal,
             "tuned_xgb_raw": evaluate_binary_predictions(y_hold, tuned_hold_raw),
             "tuned_xgb_isotonic": tuned_metrics_cal,
+            "ensemble_xgb_logit_raw": evaluate_binary_predictions(y_hold, ensemble_hold_raw),
+            "ensemble_xgb_logit_isotonic": ens_metrics_cal,
         },
         "holdout_tims_slates": tims_holdout_metrics,
     }
@@ -310,8 +384,10 @@ def train_stage1(
 
     artifact = {
         "model_name": chosen_name,
+        "base_estimator": chosen_base_est,
         "xgb_model": chosen_xgb,
         "calibrator": chosen_calibrator,
+        "tier_calibrators": tier_calibrators,
         "feature_columns": STAGE1_FEATURE_COLUMNS,
         "metrics": metrics_summary,
     }

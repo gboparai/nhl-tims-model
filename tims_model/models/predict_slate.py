@@ -473,27 +473,58 @@ def recommend_slate(
     )
     today_feats = feat_all[feat_all["game_date"] == slate_date].copy()
 
-    # Predict Stage 1 probabilities
+    # Predict Stage 1 probabilities (using per-tier calibrators when available)
+    tier_cals = s1_art.get("tier_calibrators") or {}
+    base_est = s1_art.get("base_estimator")
     today_feats["p_score"] = s1_art["calibrator"].predict_proba(today_feats[STAGE1_FEATURE_COLUMNS])[:, 1]
-
-    scored_slates = slate_df.merge(
-        today_feats[
-            [
-                "player_id",
-                "p_score",
-                "sk_l10_pp_toi_pct",
-                "opp_is_b2b",
-                "opp_l10_xga_per_game",
-                "team_l10_xg_for_per_game",
-                "opp_l10_save_resid_per_game",
-                "opp_l10_hd_against_per_game",
-                "opp_l10_penalties_taken_per_game",
-            ]
-        ],
-        left_on="nhl_player_id",
-        right_on="player_id",
-        how="inner",
-    )
+    if tier_cals and base_est is not None:
+        today_feats["raw_p_score"] = base_est.predict_proba(today_feats[STAGE1_FEATURE_COLUMNS])[:, 1]
+        scored_slates = slate_df.merge(
+            today_feats[
+                [
+                    "player_id",
+                    "p_score",
+                    "raw_p_score",
+                    "is_pp1_proxy",
+                    "sk_l10_pp_toi_pct",
+                    "opp_is_b2b",
+                    "opp_l10_xga_per_game",
+                    "team_l10_xg_for_per_game",
+                    "opp_l10_save_resid_per_game",
+                    "opp_l10_hd_against_per_game",
+                    "opp_l10_penalties_taken_per_game",
+                ]
+            ],
+            left_on="nhl_player_id",
+            right_on="player_id",
+            how="inner",
+        )
+        scored_slates["p_score"] = [
+            float(tier_cals[int(r.pick_tier)].predict([r.raw_p_score])[0])
+            if int(r.pick_tier) in tier_cals
+            else float(r.p_score)
+            for r in scored_slates.itertuples(index=False)
+        ]
+    else:
+        scored_slates = slate_df.merge(
+            today_feats[
+                [
+                    "player_id",
+                    "p_score",
+                    "is_pp1_proxy",
+                    "sk_l10_pp_toi_pct",
+                    "opp_is_b2b",
+                    "opp_l10_xga_per_game",
+                    "team_l10_xg_for_per_game",
+                    "opp_l10_save_resid_per_game",
+                    "opp_l10_hd_against_per_game",
+                    "opp_l10_penalties_taken_per_game",
+                ]
+            ],
+            left_on="nhl_player_id",
+            right_on="player_id",
+            how="inner",
+        )
 
     combos = build_combinations_from_scored_slates(scored_slates, max_per_tier=None)
     if combos.empty:

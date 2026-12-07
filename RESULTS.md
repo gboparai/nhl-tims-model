@@ -1,7 +1,7 @@
 # 🏒 Model Specifics & Results
 
 **Active Production Models:**
-- **Player Goal Scorer Model** *(Stage 1)*: **`tuned_xgb_isotonic`** (Optuna-tuned XGBoost + Isotonic Calibration)
+- **Player Goal Scorer Model** *(Stage 1)*: **`ensemble_xgb_logit_isotonic`** (50/50 Optuna-tuned XGBoost + Logistic Regression Ensemble + Isotonic & Per-Tier Calibration)
 - **Lineup Streak Optimizer** *(Stage 2)*: **Anchored Neural Net** (Keras Residual MLP, Optuna-tuned)
 
 **Population:** NHL skaters (`2020-21` → `2026-27` YTD, `271,576` skater-games) & historical Tim Hortons slates (`2021-12-28` → `2026-12-06`, `941` matched slates / `923,101` combinations)  
@@ -49,20 +49,22 @@ All rolling features are strictly lagged (`< game_date`) to guarantee zero data 
 
 | Model | ROC-AUC | LogLoss | Brier | Calib% |
 | :--- | :---: | :---: | :---: | :---: |
-| `logistic_regression` | **0.7009** | **0.3913** | **0.1196** | **97.89%** |
-| `baseline_xgb_raw` (`nhl-xg-model` params, `max_depth=10`) | 0.6909 | 0.3950 | 0.1206 | 97.16% |
-| `baseline_xgb_isotonic` | 0.6903 | 0.3966 | 0.1207 | 97.09% |
-| `tuned_xgb_raw` (Optuna) | 0.7000 | 0.3915 | 0.1196 | 98.24% |
-| **`tuned_xgb_isotonic` *(Active Model)*** | **0.6994** | **0.3923** | **0.1197** | **96.76%** |
+| `logistic_regression` | 0.7016 | 0.3911 | 0.1195 | 98.54% |
+| `baseline_xgb_raw` (`nhl-xg-model` params, `max_depth=10`) | 0.6926 | 0.3945 | 0.1205 | 96.91% |
+| `baseline_xgb_isotonic` | 0.6917 | 0.3948 | 0.1205 | 97.16% |
+| `tuned_xgb_raw` (Optuna) | 0.7007 | 0.3913 | 0.1196 | 98.00% |
+| `tuned_xgb_isotonic` | 0.7000 | 0.3926 | 0.1197 | 96.54% |
+| `ensemble_xgb_logit_raw` (50/50 XGB + Logit) | **0.7022** | **0.3908** | **0.1195** | **98.27%** |
+| **`ensemble_xgb_logit_isotonic` *(Active Model)*** | **0.7017** | **0.3913** | **0.1196** | **96.47%** |
 
-### Historical Tims Slates (`tuned_xgb_isotonic`)
+### Historical Tims Slates (`ensemble_xgb_logit_isotonic` + Per-Tier Calibration)
 
 | Subset | `n` | Goal% | ROC-AUC | LogLoss | Brier | Calib% |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `all_tiers` | 30,606 | 17.15% | 0.6935 | 0.4254 | 0.1330 | 95.56% |
-| `pick_1` | 10,293 | 26.26% | 0.6089 | 0.5634 | 0.1886 | 96.92% |
-| `pick_2` | 9,924 | 16.73% | 0.6234 | 0.4391 | 0.1358 | 90.64% |
-| `pick_3` | 10,389 | 8.54% | 0.6794 | 0.2754 | 0.0753 | 100.65% |
+| `all_tiers` | 30,606 | 17.15% | 0.6905 | 0.4296 | 0.1341 | 97.77% |
+| `pick_1` | 10,293 | 26.26% | 0.6090 | 0.5681 | 0.1891 | 98.11% |
+| `pick_2` | 9,924 | 16.73% | 0.6263 | 0.4442 | 0.1375 | 89.27% |
+| `pick_3` | 10,389 | 8.54% | 0.6816 | 0.2783 | 0.0762 | 112.62% |
 
 ![Stage 1 Calibration](plots/stage1_calibration.png)
 
@@ -81,16 +83,16 @@ All rolling features are strictly lagged (`< game_date`) to guarantee zero data 
 
 | Model | ROC-AUC | LogLoss | Brier |
 | :--- | :---: | :---: | :---: |
-| Analytical Independence (`1 - (1-P1)(1-P2)(1-P3)`) | 0.5849 | 0.6767 | 0.2419 |
-| **Keras Residual MLP (Optuna-tuned, BCE)** | **0.5850** | **0.6767** | **0.2418** |
+| Analytical Independence (`1 - (1-P1)(1-P2)(1-P3)`) | **0.5874** | 0.6769 | 0.2418 |
+| **Keras Residual MLP (Optuna-tuned, BCE)** | 0.5868 | **0.6766** | **0.2417** |
 
 ### Top-1 Daily Selection & 7-Day Streak Backtest (`941` slates, `935` 7-day windows)
 
 | Strategy | Daily Hit Rate | 7-Day Streak Wins | 7-Day Streak Rate |
 | :--- | :---: | :---: | :---: |
-| Random Combo Baseline | 54.62% | — | — |
-| Player Goal Scorer Analytical (`p_indep_any`) | 64.72% | 48 / 935 | 5.13% |
-| **Lineup Streak Optimizer (Keras Residual BCE)** | **64.82%** | **49 / 935** | **5.24%** |
-| Lineup Streak Optimizer (Keras ListNet Ranking) | 62.91% | 36 / 935 | 3.85% |
+| Random Combo Baseline | 54.50% | — | — |
+| Player Goal Scorer Analytical (`p_indep_any`) | **64.93%** | 45 / 935 | 4.81% |
+| **Lineup Streak Optimizer (Keras Residual BCE)** | 64.51% | **47 / 935** | **5.03%** |
+| Lineup Streak Optimizer (Keras ListNet Ranking) | 61.64% | 29 / 935 | 3.10% |
 
 ![Stage 2 Streak Survival](plots/stage2_streak_survival.png)

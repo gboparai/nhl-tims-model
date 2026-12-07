@@ -188,9 +188,14 @@ def build_combinations_from_scored_slates(
         same_t_23 = ((team2 != "") & (team2 == team3)).astype(np.int8)
         same_t_13 = ((team1 != "") & (team1 == team3)).astype(np.int8)
 
-        pp1_1 = (_safe_col(t1, "sk_l10_pp_toi_pct")[i1] >= 0.12).astype(np.int8)
-        pp1_2 = (_safe_col(t2, "sk_l10_pp_toi_pct")[i2] >= 0.12).astype(np.int8)
-        pp1_3 = (_safe_col(t3, "sk_l10_pp_toi_pct")[i3] >= 0.12).astype(np.int8)
+        if "is_pp1_proxy" in t1.columns:
+            pp1_1 = _safe_col(t1, "is_pp1_proxy")[i1].astype(np.int8)
+            pp1_2 = _safe_col(t2, "is_pp1_proxy")[i2].astype(np.int8)
+            pp1_3 = _safe_col(t3, "is_pp1_proxy")[i3].astype(np.int8)
+        else:
+            pp1_1 = (_safe_col(t1, "sk_l10_pp_toi_pct")[i1] >= 0.12).astype(np.int8)
+            pp1_2 = (_safe_col(t2, "sk_l10_pp_toi_pct")[i2] >= 0.12).astype(np.int8)
+            pp1_3 = (_safe_col(t3, "sk_l10_pp_toi_pct")[i3] >= 0.12).astype(np.int8)
 
         g1 = np.array([_game_pair_key(a, b) for a, b in zip(t1["team_abbrev"], t1["opponent_abbrev"])])[i1]
         g2 = np.array([_game_pair_key(a, b) for a, b in zip(t2["team_abbrev"], t2["opponent_abbrev"])])[i2]

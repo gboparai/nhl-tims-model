@@ -63,19 +63,28 @@ STAGE1_FEATURE_COLUMNS = [
     "is_home",
     "team_days_rest",
     "team_is_b2b",
+    "team_is_3_in_4",
     "team_games_last_4d",
     "team_games_last_7d",
     "opp_days_rest",
     "opp_is_b2b",
+    "opp_is_3_in_4",
     "opp_games_last_4d",
+    "opp_road_streak",
     "rest_diff",
     # Interactions & Bio
     "pp_opportunity_matchup",
+    "pp_xg_x_opp_pk_xga",
     "xg_x_opp_xga",
     "linemate_l10_xg_per_60",
     "opp_goalie_l10_gsax",
     "opp_goalie_szn_gsax",
     "opp_goalie_l10_sv_pct",
+    "pp_unit_rank",
+    "is_pp1_proxy",
+    "ev_line_rank",
+    "is_f1_proxy",
+    "is_top6_proxy",
     "pos_C",
     "pos_W",
     "pos_D",
@@ -125,6 +134,22 @@ def _compute_team_schedule_features(team_df: pd.DataFrame) -> pd.DataFrame:
 
     df["games_last_4d"] = games_4d
     df["games_last_7d"] = games_7d
+    df["is_3_in_4"] = (df["games_last_4d"] >= 2).astype(int)
+
+    # Consecutive away games (road trip length entering today)
+    road_streaks = np.zeros(len(df), dtype=int)
+    is_home_arr = df["is_home"].to_numpy()
+    for _, idx in df.groupby("team_id").groups.items():
+        pos_idx = df.index.get_indexer(idx)
+        streak = 0
+        for p in pos_idx:
+            if is_home_arr[p] == 0:
+                streak += 1
+                road_streaks[p] = streak
+            else:
+                streak = 0
+                road_streaks[p] = 0
+    df["road_streak"] = road_streaks
 
     # Rolling L10 team offense & defense (strictly prior games)
     grp = df.groupby("team_id", group_keys=False)
@@ -305,6 +330,7 @@ def build_stage1_feature_table(
             "team_id",
             "days_rest",
             "is_b2b",
+            "is_3_in_4",
             "games_last_4d",
             "games_last_7d",
             "team_l10_xg_for_per_game",
@@ -314,6 +340,7 @@ def build_stage1_feature_table(
         columns={
             "days_rest": "team_days_rest",
             "is_b2b": "team_is_b2b",
+            "is_3_in_4": "team_is_3_in_4",
             "games_last_4d": "team_games_last_4d",
             "games_last_7d": "team_games_last_7d",
         }
@@ -325,7 +352,9 @@ def build_stage1_feature_table(
             "team_id",
             "days_rest",
             "is_b2b",
+            "is_3_in_4",
             "games_last_4d",
+            "road_streak",
             "opp_l10_xga_per_game",
             "opp_szn_xga_per_game",
             "opp_l10_xga_5v5_per_game",
@@ -342,7 +371,9 @@ def build_stage1_feature_table(
             "team_id": "opponent_team_id",
             "days_rest": "opp_days_rest",
             "is_b2b": "opp_is_b2b",
+            "is_3_in_4": "opp_is_3_in_4",
             "games_last_4d": "opp_games_last_4d",
+            "road_streak": "opp_road_streak",
         }
     )
 
@@ -376,6 +407,7 @@ def build_stage1_feature_table(
 
     # Interactions
     sk["pp_opportunity_matchup"] = sk["sk_l10_pp_toi_pct"] * sk["opp_l10_penalties_taken_per_game"]
+    sk["pp_xg_x_opp_pk_xga"] = sk["sk_szn_xg_pp_per_60"] * sk["opp_l10_xga_pk_per_game"]
     sk["xg_x_opp_xga"] = sk["sk_l10_xg_per_60"] * sk["opp_l10_xga_per_game"]
 
     # Player bio
@@ -389,6 +421,32 @@ def build_stage1_feature_table(
     game_dt = pd.to_datetime(sk["game_date"], errors="coerce")
     birth_dt = pd.to_datetime(sk["birth_date"], errors="coerce")
     sk["player_age"] = (game_dt - birth_dt).dt.days / 365.25
+
+    # Proxy for ppLine (PP1 = top 5 in L5 PP TOI% on team) and line (F1-F4 = forward rank by L5 EV TOI)
+    sk["_l5_pp_toi_for_rank"] = sk["sk_l5_pp_toi_pct"].fillna(-1.0)
+    sk["pp_unit_rank"] = (
+        sk.groupby(["game_id", "team_id"])["_l5_pp_toi_for_rank"]
+        .rank(method="first", ascending=False)
+        .astype("float32")
+    )
+    sk["is_pp1_proxy"] = ((sk["pp_unit_rank"] <= 5) & (sk["sk_l5_pp_toi_pct"].fillna(0) > 0)).astype(int)
+
+    sk["_l5_ev_toi_for_rank"] = np.where(
+        sk["pos_D"] == 0,
+        (sk["sk_l5_toi_min"] * (1.0 - sk["sk_l5_pp_toi_pct"].fillna(0.0))).fillna(-1.0),
+        -999.0,
+    )
+    fwd_rank = (
+        sk.groupby(["game_id", "team_id"])["_l5_ev_toi_for_rank"]
+        .rank(method="first", ascending=False)
+    )
+    sk["ev_line_rank"] = np.where(
+        sk["pos_D"] == 0,
+        np.ceil(fwd_rank / 3.0).clip(lower=1, upper=4),
+        5.0,
+    ).astype("float32")
+    sk["is_f1_proxy"] = ((sk["pos_D"] == 0) & (sk["ev_line_rank"] == 1)).astype(int)
+    sk["is_top6_proxy"] = ((sk["pos_D"] == 0) & (sk["ev_line_rank"] <= 2)).astype(int)
 
     if min_prior_games > 0:
         sk = sk[sk["career_prior_games"] >= min_prior_games].copy()
