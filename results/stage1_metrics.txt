@@ -3,16 +3,16 @@ Selected Model : ensemble_xgb_logit_isotonic
 Split Rows     : fit=158,543 | calib=22,993 | holdout=84,636
 
 Holdout Overall:
-  logistic_regression      n=84,636  AUC=0.7016  LogLoss=0.3911  Brier=0.1195  Calib=98.5%
-  baseline_xgb_raw         n=84,636  AUC=0.6926  LogLoss=0.3945  Brier=0.1205  Calib=96.9%
-  baseline_xgb_isotonic    n=84,636  AUC=0.6917  LogLoss=0.3948  Brier=0.1205  Calib=97.2%
-  tuned_xgb_raw            n=84,636  AUC=0.7007  LogLoss=0.3913  Brier=0.1196  Calib=98.0%
-  tuned_xgb_isotonic       n=84,636  AUC=0.7000  LogLoss=0.3926  Brier=0.1197  Calib=96.5%
-  ensemble_xgb_logit_raw   n=84,636  AUC=0.7022  LogLoss=0.3908  Brier=0.1195  Calib=98.3%
-  ensemble_xgb_logit_isotonic n=84,636  AUC=0.7017  LogLoss=0.3913  Brier=0.1196  Calib=96.5%
+  logistic_regression      n=84,636  AUC=0.7020  LogLoss=0.3909  Brier=0.1195  Calib=98.8%
+  baseline_xgb_raw         n=84,636  AUC=0.6921  LogLoss=0.3945  Brier=0.1205  Calib=97.8%
+  baseline_xgb_isotonic    n=84,636  AUC=0.6915  LogLoss=0.3950  Brier=0.1205  Calib=98.2%
+  tuned_xgb_raw            n=84,636  AUC=0.7006  LogLoss=0.3913  Brier=0.1196  Calib=98.8%
+  tuned_xgb_isotonic       n=84,636  AUC=0.7001  LogLoss=0.3923  Brier=0.1197  Calib=97.6%
+  ensemble_xgb_logit_raw   n=84,636  AUC=0.7025  LogLoss=0.3907  Brier=0.1194  Calib=98.8%
+  ensemble_xgb_logit_isotonic n=84,636  AUC=0.7020  LogLoss=0.3911  Brier=0.1195  Calib=97.2%
 
 Holdout Tims Slates:
-  all_tiers    n=30,606  Goal%=0.172  AUC=0.6905  LogLoss=0.4296  Calib=97.8%
-  pick_1       n=10,293  Goal%=0.263  AUC=0.6090  LogLoss=0.5681  Calib=98.1%
-  pick_2       n=9,924  Goal%=0.167  AUC=0.6263  LogLoss=0.4442  Calib=89.3%
-  pick_3       n=10,389  Goal%=0.085  AUC=0.6816  LogLoss=0.2783  Calib=112.6%
+  all_tiers    n=30,606  Goal%=0.172  AUC=0.6921  LogLoss=0.4287  Calib=98.9%
+  pick_1       n=10,293  Goal%=0.263  AUC=0.6102  LogLoss=0.5647  Calib=98.9%
+  pick_2       n=9,924  Goal%=0.167  AUC=0.6280  LogLoss=0.4435  Calib=89.8%
+  pick_3       n=10,389  Goal%=0.085  AUC=0.6777  LogLoss=0.2800  Calib=115.9%

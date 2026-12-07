@@ -197,6 +197,27 @@ def export_tables(
         teams_df.to_parquet(out_dir / "teams.parquet", index=False)
         counts["teams"] = len(teams_df)
 
+        # 3b. Game Odds (optional if table exists)
+        try:
+            odds_df = pd.read_sql(
+                text(
+                    """
+                    SELECT
+                        game_date, home_team_abbrev, away_team_abbrev, game_id,
+                        over_under, home_spread, home_moneyline, away_moneyline,
+                        home_implied_prob, away_implied_prob,
+                        home_implied_total, away_implied_total, source
+                    FROM game_odds
+                    ORDER BY game_date, home_team_abbrev
+                    """
+                ),
+                conn,
+            )
+        except Exception:
+            odds_df = pd.DataFrame()
+        odds_df.to_parquet(out_dir / "game_odds.parquet", index=False)
+        counts["game_odds"] = len(odds_df)
+
         # 4. Completed Games (regular season + playoffs, season >= min_season)
         games_df = pd.read_sql(
             text(

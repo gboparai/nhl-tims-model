@@ -464,12 +464,73 @@ def recommend_slate(
         else goalie_hist
     )
 
+    # Fetch / load live ESPN DraftKings odds for today's slate
+    synth_odds_rows = []
+    try:
+        with engine.connect() as conn:
+            odds_db = pd.read_sql(
+                text(
+                    "SELECT home_team_abbrev, away_team_abbrev, over_under, "
+                    "home_implied_total, away_implied_total, home_implied_prob, away_implied_prob "
+                    "FROM game_odds WHERE game_date = :gd"
+                ),
+                conn,
+                params={"gd": slate_date},
+            )
+    except Exception:
+        odds_db = pd.DataFrame()
+
+    if odds_db.empty:
+        try:
+            from routers.services.odds_service import fetch_espn_live_odds, save_game_odds
+
+            live_recs = fetch_espn_live_odds(slate_date=slate_date)
+            if live_recs:
+                save_game_odds(live_recs)
+                odds_db = pd.DataFrame(live_recs)
+        except Exception:
+            odds_db = pd.DataFrame()
+
+    if not odds_db.empty:
+        odds_lookup = {
+            (str(r.home_team_abbrev).upper(), str(r.away_team_abbrev).upper()): r
+            for r in odds_db.itertuples(index=False)
+        }
+        seen_gids = set()
+        for t_row in synth_team_rows:
+            if t_row["is_home"] != 1:
+                continue
+            gid = int(t_row["game_id"])
+            if gid in seen_gids:
+                continue
+            h_abbr = str(t_row["team_abbrev"]).upper()
+            opp_row = next((x for x in synth_team_rows if int(x["game_id"]) == gid and x["is_home"] == 0), None)
+            if not opp_row:
+                continue
+            a_abbr = str(opp_row["team_abbrev"]).upper()
+            match = odds_lookup.get((h_abbr, a_abbr))
+            if match is not None:
+                seen_gids.add(gid)
+                synth_odds_rows.append(
+                    {
+                        "game_id": gid,
+                        "over_under": match.over_under,
+                        "home_implied_total": match.home_implied_total,
+                        "away_implied_total": match.away_implied_total,
+                        "home_implied_prob": match.home_implied_prob,
+                        "away_implied_prob": match.away_implied_prob,
+                    }
+                )
+
+    synth_odds_df = pd.DataFrame(synth_odds_rows) if synth_odds_rows else None
+
     feat_all = build_stage1_feature_table(
         full_sk,
         full_tg,
         players_df,
         min_prior_games=0,
         goalie_games=full_gg,
+        game_odds=synth_odds_df,
     )
     today_feats = feat_all[feat_all["game_date"] == slate_date].copy()
 

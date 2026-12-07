@@ -10,7 +10,7 @@
 
 ---
 
-## Stage 1 Feature Set (59 Pre-Game Columns)
+## Stage 1 Feature Set (62 Pre-Game Columns, incl. Market Odds)
 
 All rolling features are strictly lagged (`< game_date`) to guarantee zero data leakage:
 
@@ -21,6 +21,7 @@ All rolling features are strictly lagged (`< game_date`) to guarantee zero data 
 | **Team & Opponent** | `team_l10_xg_for_per_game`, `team_l10_goals_for_per_game`, `opp_l10_xga_per_game`, `opp_szn_xga_per_game`, `opp_l10_xga_5v5_per_game`, `opp_l10_xga_pk_per_game`, `opp_l10_ga_per_game`, `opp_szn_ga_per_game`, `opp_l10_hd_against_per_game`, `opp_l10_save_resid_per_game`, `opp_l10_penalties_taken_per_game`, `opp_szn_penalties_taken_per_game` | Measures opponent defensive weakness, goaltending/save residual, and penalty propensity. |
 | **Schedule & Fatigue** | `is_home`, `team_days_rest`, `team_is_b2b`, `team_games_last_4d`, `team_games_last_7d`, `opp_days_rest`, `opp_is_b2b`, `opp_games_last_4d`, `rest_diff` | Captures back-to-backs and schedule density for both the skater's team and opponent. |
 | **Interactions & Bio** | `pp_opportunity_matchup`, `xg_x_opp_xga`, `pos_C`, `pos_W`, `pos_D`, `player_age` | Combines PP usage with opponent penalty rate, and skater xG with opponent xGA. |
+| **Market Odds** | `game_over_under`, `team_implied_total`, `team_implied_prob` | Pre-game closing total & implied team goal total / win probability (93–100% coverage across all seasons via Kaggle, `jjerlee/nhl-analytics`, and ESPN core/live DraftKings). |
 
 ---
 
@@ -49,22 +50,22 @@ All rolling features are strictly lagged (`< game_date`) to guarantee zero data 
 
 | Model | ROC-AUC | LogLoss | Brier | Calib% |
 | :--- | :---: | :---: | :---: | :---: |
-| `logistic_regression` | 0.7016 | 0.3911 | 0.1195 | 98.54% |
-| `baseline_xgb_raw` (`nhl-xg-model` params, `max_depth=10`) | 0.6926 | 0.3945 | 0.1205 | 96.91% |
-| `baseline_xgb_isotonic` | 0.6917 | 0.3948 | 0.1205 | 97.16% |
-| `tuned_xgb_raw` (Optuna) | 0.7007 | 0.3913 | 0.1196 | 98.00% |
-| `tuned_xgb_isotonic` | 0.7000 | 0.3926 | 0.1197 | 96.54% |
-| `ensemble_xgb_logit_raw` (50/50 XGB + Logit) | **0.7022** | **0.3908** | **0.1195** | **98.27%** |
-| **`ensemble_xgb_logit_isotonic` *(Active Model)*** | **0.7017** | **0.3913** | **0.1196** | **96.47%** |
+| `logistic_regression` | 0.7020 | 0.3909 | 0.1195 | 98.83% |
+| `baseline_xgb_raw` (`nhl-xg-model` params, `max_depth=10`) | 0.6921 | 0.3945 | 0.1205 | 97.84% |
+| `baseline_xgb_isotonic` | 0.6915 | 0.3950 | 0.1205 | 98.17% |
+| `tuned_xgb_raw` (Optuna) | 0.7006 | 0.3913 | 0.1196 | 98.78% |
+| `tuned_xgb_isotonic` | 0.7001 | 0.3923 | 0.1197 | 97.60% |
+| `ensemble_xgb_logit_raw` (50/50 XGB + Logit) | **0.7025** | **0.3907** | **0.1194** | **98.80%** |
+| **`ensemble_xgb_logit_isotonic` *(Active Model)*** | **0.7020** | **0.3911** | **0.1195** | **97.16%** |
 
 ### Historical Tims Slates (`ensemble_xgb_logit_isotonic` + Per-Tier Calibration)
 
 | Subset | `n` | Goal% | ROC-AUC | LogLoss | Brier | Calib% |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `all_tiers` | 30,606 | 17.15% | 0.6905 | 0.4296 | 0.1341 | 97.77% |
-| `pick_1` | 10,293 | 26.26% | 0.6090 | 0.5681 | 0.1891 | 98.11% |
-| `pick_2` | 9,924 | 16.73% | 0.6263 | 0.4442 | 0.1375 | 89.27% |
-| `pick_3` | 10,389 | 8.54% | 0.6816 | 0.2783 | 0.0762 | 112.62% |
+| `all_tiers` | 30,606 | 17.15% | 0.6921 | 0.4287 | 0.1340 | 98.89% |
+| `pick_1` | 10,293 | 26.26% | 0.6102 | 0.5647 | 0.1886 | 98.91% |
+| `pick_2` | 9,924 | 16.73% | 0.6280 | 0.4435 | 0.1373 | 89.75% |
+| `pick_3` | 10,389 | 8.54% | 0.6777 | 0.2800 | 0.0769 | 115.94% |
 
 ![Stage 1 Calibration](plots/stage1_calibration.png)
 
@@ -77,22 +78,22 @@ All rolling features are strictly lagged (`< game_date`) to guarantee zero data 
 - **Correlation Flags:** `same_team_1_2`, `same_team_2_3`, `same_team_1_3`, `same_team_both_pp1_1_2`, `same_team_both_pp1_2_3`, `same_team_both_pp1_1_3`, `same_game_1_2`, `same_game_2_3`, `same_game_1_3`
 - **Matchup Environment:** `opp_b2b_count`, `avg_opp_xga`, `avg_team_xg`, `avg_game_total_xg`, `avg_opp_save_resid`, `avg_opp_hd_against`, `avg_opp_penalties`
 
-**Optuna-Tuned Keras Residual Hyperparameters:** `n_layers=1`, `units=128`, `activation="silu"`, `dropout=0.0163`, `l2_reg=0.000665`, `learning_rate=0.000485`, `delta_scale=0.1923`.
+**Optuna-Tuned Keras Residual Hyperparameters:** `n_layers=1`, `units=128`, `activation="relu"`, `dropout=0.2854`, `l2_reg=0.001320`, `learning_rate=0.002333`, `delta_scale=0.6513`.
 
-### Combo-Level OOF Metrics (`923,101` combos, `base_any_scored_rate = 54.84%`)
+### Combo-Level OOF Metrics (`923,101` combos, `base_any_scored_rate = 54.89%`)
 
 | Model | ROC-AUC | LogLoss | Brier |
 | :--- | :---: | :---: | :---: |
-| Analytical Independence (`1 - (1-P1)(1-P2)(1-P3)`) | **0.5874** | 0.6769 | 0.2418 |
-| **Keras Residual MLP (Optuna-tuned, BCE)** | 0.5868 | **0.6766** | **0.2417** |
+| Analytical Independence (`1 - (1-P1)(1-P2)(1-P3)`) | **0.5861** | 0.6786 | 0.2418 |
+| **Keras Residual MLP (Optuna-tuned, BCE)** | 0.5860 | **0.6766** | **0.2417** |
 
 ### Top-1 Daily Selection & 7-Day Streak Backtest (`941` slates, `935` 7-day windows)
 
 | Strategy | Daily Hit Rate | 7-Day Streak Wins | 7-Day Streak Rate |
 | :--- | :---: | :---: | :---: |
-| Random Combo Baseline | 54.50% | — | — |
-| Player Goal Scorer Analytical (`p_indep_any`) | **64.93%** | 45 / 935 | 4.81% |
-| **Lineup Streak Optimizer (Keras Residual BCE)** | 64.51% | **47 / 935** | **5.03%** |
-| Lineup Streak Optimizer (Keras ListNet Ranking) | 61.64% | 29 / 935 | 3.10% |
+| Random Combo Baseline | 54.66% | — | — |
+| Player Goal Scorer Analytical (`p_indep_any`) | 64.08% | 44 / 935 | 4.71% |
+| **Lineup Streak Optimizer (Keras Residual BCE)** | **64.19%** | **52 / 935** | **5.56%** |
+| Lineup Streak Optimizer (Keras ListNet Ranking) | 60.57% | 25 / 935 | 2.67% |
 
 ![Stage 2 Streak Survival](plots/stage2_streak_survival.png)

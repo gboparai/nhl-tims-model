@@ -3,13 +3,13 @@
   "eval_metric": "logloss",
   "tree_method": "hist",
   "random_state": 42,
-  "n_estimators": 540,
-  "learning_rate": 0.01052481329009022,
-  "max_depth": 7,
-  "min_child_weight": 128,
-  "subsample": 0.6743186887373966,
-  "colsample_bytree": 0.5818212352431953,
-  "gamma": 1.8755338239007537,
-  "reg_alpha": 0.4059611610484306,
-  "reg_lambda": 5.414745020542117
+  "n_estimators": 388,
+  "learning_rate": 0.020620017351642206,
+  "max_depth": 5,
+  "min_child_weight": 33,
+  "subsample": 0.7022506269873263,
+  "colsample_bytree": 0.6648628294821612,
+  "gamma": 3.9205248816277694,
+  "reg_alpha": 3.7183641805732095,
+  "reg_lambda": 1.9016560470358588
 }

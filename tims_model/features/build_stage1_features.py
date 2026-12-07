@@ -81,6 +81,9 @@ STAGE1_FEATURE_COLUMNS = [
     "opp_goalie_szn_gsax",
     "opp_goalie_l10_sv_pct",
     "pp_unit_rank",
+    "game_over_under",
+    "team_implied_total",
+    "team_implied_prob",
     "is_pp1_proxy",
     "ev_line_rank",
     "is_f1_proxy",
@@ -234,6 +237,7 @@ def build_stage1_feature_table(
     players: pd.DataFrame,
     min_prior_games: int = 3,
     goalie_games: pd.DataFrame | None = None,
+    game_odds: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
     Build strictly pre-game Stage 1 feature table from exported base datasets.
@@ -390,6 +394,50 @@ def build_stage1_feature_table(
         sk["opp_goalie_szn_gsax"] = np.nan
         sk["opp_goalie_l10_sv_pct"] = np.nan
 
+    # Market Odds Features (game O/U, team implied total, win prob)
+    if game_odds is not None and not game_odds.empty:
+        odds_by_gid = game_odds.dropna(subset=["game_id"]).drop_duplicates("game_id")
+        if not odds_by_gid.empty:
+            sk = sk.merge(
+                odds_by_gid[
+                    [
+                        "game_id",
+                        "over_under",
+                        "home_implied_total",
+                        "away_implied_total",
+                        "home_implied_prob",
+                        "away_implied_prob",
+                    ]
+                ],
+                on="game_id",
+                how="left",
+            )
+            sk["game_over_under"] = sk["over_under"]
+            sk["team_implied_total"] = np.where(
+                sk["is_home"] == 1, sk["home_implied_total"], sk["away_implied_total"]
+            )
+            sk["team_implied_prob"] = np.where(
+                sk["is_home"] == 1, sk["home_implied_prob"], sk["away_implied_prob"]
+            )
+            sk.drop(
+                columns=[
+                    "over_under",
+                    "home_implied_total",
+                    "away_implied_total",
+                    "home_implied_prob",
+                    "away_implied_prob",
+                ],
+                inplace=True,
+            )
+        else:
+            sk["game_over_under"] = np.nan
+            sk["team_implied_total"] = np.nan
+            sk["team_implied_prob"] = np.nan
+    else:
+        sk["game_over_under"] = np.nan
+        sk["team_implied_total"] = np.nan
+        sk["team_implied_prob"] = np.nan
+
     # Linemate Quality (lagged sk_l10_xg_per_60 of top-2 shift-overlap teammates)
     if "top_linemate_1_id" in sk.columns and "top_linemate_2_id" in sk.columns:
         lm_lookup = sk[["game_id", "player_id", "sk_l10_xg_per_60"]].rename(
@@ -475,6 +523,8 @@ def run_feature_build(data_dir: Path = DATA_DIR, min_prior_games: int = 3) -> Pa
     players = pd.read_parquet(data_dir / "players.parquet")
     goalie_path = data_dir / "goalie_games.parquet"
     goalie_games = pd.read_parquet(goalie_path) if goalie_path.exists() else None
+    odds_path = data_dir / "game_odds.parquet"
+    game_odds = pd.read_parquet(odds_path) if odds_path.exists() else None
 
     feat_df = build_stage1_feature_table(
         skater_games=skater_games,
@@ -482,6 +532,7 @@ def run_feature_build(data_dir: Path = DATA_DIR, min_prior_games: int = 3) -> Pa
         players=players,
         min_prior_games=min_prior_games,
         goalie_games=goalie_games,
+        game_odds=game_odds,
     )
     out_path = data_dir / "stage1_dataset.parquet"
     feat_df.to_parquet(out_path, index=False)

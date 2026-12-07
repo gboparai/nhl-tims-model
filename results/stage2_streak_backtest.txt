@@ -1,13 +1,13 @@
 STAGE 2 (KERAS RESIDUAL + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)
 Slates: 941 | Total P1xP2xP3 Combos: 923,101
-Best Keras Params: {'n_layers': 3, 'units': 32, 'activation': 'silu', 'dropout': 0.1511807565247405, 'l2_reg': 7.476312062252303e-05, 'learning_rate': 0.0016776947638602333, 'delta_scale': 0.2406710094238272}
+Best Keras Params: {'n_layers': 1, 'units': 128, 'activation': 'relu', 'dropout': 0.28541149995919196, 'l2_reg': 0.001319994226153501, 'learning_rate': 0.002332693888014636, 'delta_scale': 0.6513257253458647}
 
 Combo-Level OOF Metrics:
-  Analytical Indep  : AUC=0.5874 LogLoss=0.6769 Brier=0.2418
-  Keras Residual OOF: AUC=0.5868 LogLoss=0.6766 Brier=0.2417
+  Analytical Indep  : AUC=0.5861 LogLoss=0.6786 Brier=0.2418
+  Keras Residual OOF: AUC=0.5860 LogLoss=0.6766 Brier=0.2417
 
 Daily & 7-Day Rolling Streak Results:
-  Random Combo Daily Hit : 54.50%
-  Stage 1 Indep Top-1    : daily=64.93% | 7-day streak=4.81% (45/935)
-  Keras Residual Top-1   : daily=64.51% | 7-day streak=5.03% (47/935)
-  Keras ListNet Top-1    : daily=61.64% | 7-day streak=3.10% (29/935)
+  Random Combo Daily Hit : 54.66%
+  Stage 1 Indep Top-1    : daily=64.08% | 7-day streak=4.71% (44/935)
+  Keras Residual Top-1   : daily=64.19% | 7-day streak=5.56% (52/935)
+  Keras ListNet Top-1    : daily=60.57% | 7-day streak=2.67% (25/935)

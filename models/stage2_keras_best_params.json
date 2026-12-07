@@ -1,9 +1,9 @@
 {
-  "n_layers": 3,
-  "units": 32,
-  "activation": "silu",
-  "dropout": 0.1511807565247405,
-  "l2_reg": 7.476312062252303e-05,
-  "learning_rate": 0.0016776947638602333,
-  "delta_scale": 0.2406710094238272
+  "n_layers": 1,
+  "units": 128,
+  "activation": "relu",
+  "dropout": 0.28541149995919196,
+  "l2_reg": 0.001319994226153501,
+  "learning_rate": 0.002332693888014636,
+  "delta_scale": 0.6513257253458647
 }

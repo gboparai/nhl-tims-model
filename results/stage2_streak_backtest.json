@@ -1,50 +1,50 @@
 {
   "keras_best_params": {
-    "n_layers": 3,
-    "units": 32,
-    "activation": "silu",
-    "dropout": 0.1511807565247405,
-    "l2_reg": 7.476312062252303e-05,
-    "learning_rate": 0.0016776947638602333,
-    "delta_scale": 0.2406710094238272
+    "n_layers": 1,
+    "units": 128,
+    "activation": "relu",
+    "dropout": 0.28541149995919196,
+    "l2_reg": 0.001319994226153501,
+    "learning_rate": 0.002332693888014636,
+    "delta_scale": 0.6513257253458647
   },
   "combo_metrics": {
     "n_combos": 923101,
     "n_slates": 941,
-    "base_any_scored_rate": 0.5472,
+    "base_any_scored_rate": 0.5489,
     "analytical_indep": {
-      "roc_auc": 0.5874,
-      "log_loss": 0.6769,
+      "roc_auc": 0.5861,
+      "log_loss": 0.6786,
       "brier_score": 0.2418
     },
     "keras_residual_oof": {
-      "roc_auc": 0.5868,
+      "roc_auc": 0.586,
       "log_loss": 0.6766,
       "brier_score": 0.2417
     }
   },
   "streak_backtest": {
-    "random_combo_expected_daily_hit": 0.545,
+    "random_combo_expected_daily_hit": 0.5466,
     "stage1_indep_top1": {
       "days": 941,
-      "daily_hit_rate": 0.6493,
+      "daily_hit_rate": 0.6408,
       "windows_7d": 935,
-      "streak_7d_wins": 45,
-      "streak_7d_rate": 0.0481
+      "streak_7d_wins": 44,
+      "streak_7d_rate": 0.0471
     },
     "keras_residual_top1": {
       "days": 941,
-      "daily_hit_rate": 0.6451,
+      "daily_hit_rate": 0.6419,
       "windows_7d": 935,
-      "streak_7d_wins": 47,
-      "streak_7d_rate": 0.0503
+      "streak_7d_wins": 52,
+      "streak_7d_rate": 0.0556
     },
     "keras_listnet_top1": {
       "days": 941,
-      "daily_hit_rate": 0.6164,
+      "daily_hit_rate": 0.6057,
       "windows_7d": 935,
-      "streak_7d_wins": 29,
-      "streak_7d_rate": 0.031
+      "streak_7d_wins": 25,
+      "streak_7d_rate": 0.0267
     }
   }
 }
