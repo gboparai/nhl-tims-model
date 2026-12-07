@@ -1,6 +1,6 @@
 # NHL Tim Hortons Hockey Challenge Model (`nhl-tims-model`)
 
-A two-stage machine learning pipeline built on NHL play-by-play, shift, and xG data to optimize daily 3-player picks for the **Tim Hortons NHL Hockey Challenge** (targeting the 7-day streak, where at least 1 of your 3 picks must score each day).
+A machine learning pipeline built on NHL play-by-play, shift, xG, and odds data to optimize daily 3-player picks for the **Tim Hortons NHL Hockey Challenge** (targeting the 7-day streak, where at least 1 of your 3 picks must score each day).
 
 ---
 
@@ -10,7 +10,7 @@ A two-stage machine learning pipeline built on NHL play-by-play, shift, and xG d
 pip install -r requirements.txt
 ```
 
-### Full Pipeline (Export from PostgreSQL + Train Stage 1 & Stage 2)
+### Full Pipeline (Export from PostgreSQL + Train All Models)
 
 ```powershell
 ..\venv\Scripts\python.exe train_pipeline.py
@@ -22,24 +22,24 @@ pip install -r requirements.txt
 ..\venv\Scripts\python.exe train_pipeline.py --skip-export
 ```
 
-### Run Individual Stages
+### Run Individual Steps
 
 ```powershell
 # 1. Export self-contained Parquet snapshots from PostgreSQL
 $env:PYTHONPATH="."
 ..\venv\Scripts\python.exe -m tims_model.data.export_from_db --min-season 20202021
 
-# 2. Build zero-leakage Stage 1 pre-game features
-..\venv\Scripts\python.exe -m tims_model.features.build_stage1_features
+# 2. Build zero-leakage Player Goal Scorer pre-game features
+..\venv\Scripts\python.exe -m tims_model.features.build_goal_scorer_features
 
-# 3. Train & calibrate Stage 1 XGBoost model
-..\venv\Scripts\python.exe -m tims_model.models.stage1_xgb --tune-trials 15
+# 3. Train & calibrate Player Goal Scorer Model
+..\venv\Scripts\python.exe -m tims_model.models.goal_scorer_xgb --tune-trials 15
 
-# 4. Build Stage 2 Pick 1 x Pick 2 x Pick 3 combinations
-..\venv\Scripts\python.exe -m tims_model.models.stage2_combinations
+# 4. Build Pick 1 x Pick 2 x Pick 3 lineup combinations
+..\venv\Scripts\python.exe -m tims_model.models.lineup_combinations
 
-# 5. Tune & evaluate Stage 2 Keras Residual MLP (GroupKFold by slate_date)
-..\venv\Scripts\python.exe -m tims_model.models.stage2_mlp --tune-trials 10
+# 5. Tune & evaluate Lineup Streak Optimizer (GroupKFold by slate_date)
+..\venv\Scripts\python.exe -m tims_model.models.lineup_optimizer_mlp --tune-trials 10
 ```
 
 ### Live Slate Recommendations
@@ -53,17 +53,18 @@ print(recs["top_combinations"][0])
 
 ---
 
-## Architecture: How the Two Models Work Together
+## Architecture: How the Pipeline Works
 
-- **Player Goal Scorer Model** *(Stage 1 — `tuned_xgb_isotonic`)*: Predicts individual `P(score >= 1 goal)` for each skater before puck drop.
-- **Lineup Streak Optimizer** *(Stage 2 — Anchored Neural Net)*: Takes all `Pick 1 × Pick 2 × Pick 3` combinations, anchors on the Player Goal Scorer Model's `1 - (1-P1)(1-P2)(1-P3)`, and applies a small bounded adjustment for team/PP1/game correlations.
+- **Player Goal Scorer Model** (`ensemble_xgb_logit_isotonic`): Predicts individual `P(score >= 1 goal)` for each skater before puck drop.
+- **Market Odds Blend (`50/50`):** Blends Player Goal Scorer `P(goal)` with de-vigged live **Anytime Goal Scorer** odds (`player_goal_odds`).
+- **Lineup Streak Optimizer** (Anchored Neural Net): Takes all `Pick 1 × Pick 2 × Pick 3` combinations, anchors on `1 - (1-P1)(1-P2)(1-P3)`, and applies a small bounded adjustment for team/PP1/game correlations.
 
 ```mermaid
 flowchart LR
-    DB["PostgreSQL / Parquet<br/>(shots, shifts, games, tims_picks)"] --> F1["Pre-Game Player Features<br/>(L5/L10/Szn xG/60, PP TOI%, Opp xGA, Rest)"]
-    F1 --> M1["Player Goal Scorer Model<br/>(tuned_xgb_isotonic)"]
-    M1 -->|"P1, P2, P3 per skater"| C["Daily Combo Builder<br/>(Pick 1 × Pick 2 × Pick 3)"]
-    C -->|"p_indep = 1 - (1-P1)(1-P2)(1-P3)"| A["Stage 1 Anchor<br/>(logit p_indep)"]
+    DB["PostgreSQL / Parquet<br/>(shots, shifts, games, tims_picks, odds)"] --> F1["Pre-Game Player Features<br/>(73 Lagged Features)"]
+    F1 --> M1["Player Goal Scorer Model<br/>(ensemble_xgb_logit_isotonic)"]
+    M1 -->|"50/50 Blend with Anytime Goal Scorer Odds"| C["Daily Combo Builder<br/>(Pick 1 × Pick 2 × Pick 3)"]
+    C -->|"p_indep = 1 - (1-P1)(1-P2)(1-P3)"| A["Goal Scorer Anchor<br/>(logit p_indep)"]
     C -->|"Same-Team, Same-PP1, Same-Game, Env"| N["Lineup Streak Optimizer<br/>(Bounded Neural Net Delta)"]
     A --> S["Combined Score<br/>sigmoid(Anchor + Delta)"]
     N --> S
@@ -92,14 +93,14 @@ nhl-tims-model/
 │   ├── data/
 │   │   └── export_from_db.py             # Postgres -> self-contained data/*.parquet
 │   ├── features/
-│   │   └── build_stage1_features.py      # 59 strictly lagged pre-game features
+│   │   └── build_goal_scorer_features.py # 73 strictly lagged pre-game features
 │   └── models/
-│       ├── stage1_xgb.py                 # Stage 1 XGBoost + Optuna + calibration
-│       ├── stage2_combinations.py        # P1 x P2 x P3 combo generator (25 features)
-│       ├── stage2_mlp.py                 # Stage 2 Keras Residual MLP + Optuna + 7d backtest
+│       ├── goal_scorer_xgb.py            # Player Goal Scorer Model + Optuna + calibration
+│       ├── lineup_combinations.py        # P1 x P2 x P3 combo generator (25 features)
+│       ├── lineup_optimizer_mlp.py       # Lineup Streak Optimizer (Anchored NN + Optuna)
 │       └── predict_slate.py              # Live slate inference for API endpoint
 ├── data/                                 # Self-contained Parquet training snapshots
-├── models/                               # Saved Stage 1 & Stage 2 artifacts + params
+├── models/                               # Saved Player Goal Scorer & Lineup Optimizer artifacts
 ├── results/                              # Holdout metrics & 7-day streak backtest
 ├── plots/                                # Calibration, importance, & streak survival plots
 ├── tests/                                # Zero-leakage, PP overlap, combo, & Keras tests

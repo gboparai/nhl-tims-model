@@ -1,4 +1,4 @@
-"""Stage 2: Historical Pick 1 x Pick 2 x Pick 3 combination generator with clean NHL goal labels."""
+"""Historical Pick 1 x Pick 2 x Pick 3 lineup combination generator with clean NHL goal labels."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.model_selection import GroupKFold
 from xgboost import XGBClassifier
 
-from tims_model.config import DATA_DIR, MODELS_DIR, STAGE1_BASELINE_XGB_PARAMS
-from tims_model.features.build_stage1_features import STAGE1_FEATURE_COLUMNS
+from tims_model.config import DATA_DIR, MODELS_DIR, GOAL_SCORER_BASELINE_XGB_PARAMS
+from tims_model.features.build_goal_scorer_features import GOAL_SCORER_FEATURE_COLUMNS
 
 
-STAGE2_FEATURE_COLUMNS = [
+LINEUP_OPTIMIZER_FEATURE_COLUMNS = [
     "P1_prob",
     "P2_prob",
     "P3_prob",
@@ -52,18 +52,18 @@ def _game_pair_key(team_a: str, team_b: str) -> str:
     return f"{a}_{b}" if a <= b else f"{b}_{a}"
 
 
-def compute_oof_stage1_probs_for_slates(
-    stage1_df: pd.DataFrame,
+def compute_oof_goal_scorer_probs_for_slates(
+    goal_scorer_df: pd.DataFrame,
     tims_df: pd.DataFrame,
     xgb_params: dict[str, Any] | None = None,
 ) -> pd.DataFrame:
     """
-    Produce strictly out-of-sample Stage 1 P(score) probabilities for every Tims pick row.
+    Produce strictly out-of-sample Player Goal Scorer P(score) probabilities for every Tims pick row.
 
     Always prefers ground-truth `scored_s1` from NHL play-by-play shots over HCH's
     historical `scored` flag (which was missing/incomplete in 2021-2022).
     """
-    params = dict(xgb_params or STAGE1_BASELINE_XGB_PARAMS)
+    params = dict(xgb_params or GOAL_SCORER_BASELINE_XGB_PARAMS)
     params.pop("early_stopping_rounds", None)
     params.setdefault("max_depth", 4)
     params.setdefault("min_child_weight", 30)
@@ -73,7 +73,7 @@ def compute_oof_stage1_probs_for_slates(
     tims = tims[tims["pick_tier"].isin([1, 2, 3])].copy()
 
     merged = tims.merge(
-        stage1_df,
+        goal_scorer_df,
         left_on=["slate_date", "nhl_player_id"],
         right_on=["game_date", "player_id"],
         how="inner",
@@ -91,32 +91,32 @@ def compute_oof_stage1_probs_for_slates(
     else:
         merged["scored"] = merged["scored"].astype("int8")
 
-    seasons = stage1_df["season"].unique()
+    seasons = goal_scorer_df["season"].unique()
     n_splits = min(5, len(seasons))
     if n_splits < 2:
-        raise ValueError("Need at least 2 seasons to generate out-of-sample Stage 1 probabilities.")
+        raise ValueError("Need at least 2 seasons to generate out-of-sample Player Goal Scorer probabilities.")
 
     gkf = GroupKFold(n_splits=n_splits)
     merged["p_score"] = np.nan
 
-    for train_idx, val_idx in gkf.split(stage1_df, stage1_df["scored"], groups=stage1_df["season"]):
-        val_seasons = set(stage1_df.iloc[val_idx]["season"].unique())
+    for train_idx, val_idx in gkf.split(goal_scorer_df, goal_scorer_df["scored"], groups=goal_scorer_df["season"]):
+        val_seasons = set(goal_scorer_df.iloc[val_idx]["season"].unique())
         season_col = "season_s1" if "season_s1" in merged.columns else "season"
         mask = merged[season_col].isin(val_seasons)
         if not mask.any():
             continue
 
-        tr_df = stage1_df.iloc[train_idx].sort_values(["game_date", "game_id"])
+        tr_df = goal_scorer_df.iloc[train_idx].sort_values(["game_date", "game_id"])
         split_pt = int(len(tr_df) * 0.85)
         fit_part = tr_df.iloc[:split_pt]
         cal_part = tr_df.iloc[split_pt:]
 
         clf = XGBClassifier(**params)
-        clf.fit(fit_part[STAGE1_FEATURE_COLUMNS], fit_part["scored"].to_numpy())
+        clf.fit(fit_part[GOAL_SCORER_FEATURE_COLUMNS], fit_part["scored"].to_numpy())
         cal = CalibratedClassifierCV(FrozenEstimator(clf), method="isotonic")
-        cal.fit(cal_part[STAGE1_FEATURE_COLUMNS], cal_part["scored"].to_numpy())
+        cal.fit(cal_part[GOAL_SCORER_FEATURE_COLUMNS], cal_part["scored"].to_numpy())
 
-        scored_sub = merged.loc[mask, STAGE1_FEATURE_COLUMNS]
+        scored_sub = merged.loc[mask, GOAL_SCORER_FEATURE_COLUMNS]
         merged.loc[mask, "p_score"] = cal.predict_proba(scored_sub)[:, 1]
 
     return merged.dropna(subset=["p_score"]).copy()
@@ -278,29 +278,29 @@ def build_combinations_from_scored_slates(
     return pd.concat(chunks, ignore_index=True) if chunks else pd.DataFrame()
 
 
-def run_stage2_combination_build(
+def run_lineup_combination_build(
     data_dir: Path = DATA_DIR,
     models_dir: Path = MODELS_DIR,
     max_per_tier: int | None = 10,
 ) -> Path:
-    """Build and save Stage 2 combinations dataset (data/stage2_combos.parquet)."""
-    stage1_df = pd.read_parquet(data_dir / "stage1_dataset.parquet")
+    """Build and save Lineup Streak Optimizer combinations dataset (data/lineup_combos.parquet)."""
+    goal_scorer_df = pd.read_parquet(data_dir / "goal_scorer_dataset.parquet")
     tims_df = pd.read_parquet(data_dir / "tims_picks.parquet")
 
-    best_params_file = models_dir / "stage1_best_params.json"
+    best_params_file = models_dir / "goal_scorer_best_params.json"
     xgb_params = None
     if best_params_file.exists():
         with open(best_params_file, encoding="utf-8") as fh:
             xgb_params = json.load(fh)
         xgb_params.pop("early_stopping_rounds", None)
 
-    scored_slates = compute_oof_stage1_probs_for_slates(stage1_df, tims_df, xgb_params=xgb_params)
+    scored_slates = compute_oof_goal_scorer_probs_for_slates(goal_scorer_df, tims_df, xgb_params=xgb_params)
     combos_df = build_combinations_from_scored_slates(scored_slates, max_per_tier=max_per_tier)
-    out_path = data_dir / "stage2_combos.parquet"
+    out_path = data_dir / "lineup_combos.parquet"
     combos_df.to_parquet(out_path, index=False)
     return out_path
 
 
 if __name__ == "__main__":
-    path = run_stage2_combination_build()
-    print(f"Wrote Stage 2 combinations to {path}")
+    path = run_lineup_combination_build()
+    print(f"Wrote lineup combinations to {path}")

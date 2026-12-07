@@ -1,4 +1,4 @@
-"""Stage 2: 7-Day Streak Optimizer (Keras Residual MLP + Optuna Scan + GroupKFold by Date)."""
+"""Lineup Streak Optimizer (Anchored Neural Net + Optuna Scan + GroupKFold by Date)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 from sklearn.preprocessing import StandardScaler
 
 from tims_model.config import DATA_DIR, MODELS_DIR, PLOTS_DIR, RESULTS_DIR, ensure_directories
-from tims_model.models.stage2_combinations import STAGE2_FEATURE_COLUMNS
+from tims_model.models.lineup_combinations import LINEUP_OPTIMIZER_FEATURE_COLUMNS
 
 
 def simulate_streak_windows(daily_hits: pd.Series, streak_len: int = 7) -> dict[str, Any]:
@@ -72,19 +72,19 @@ def build_keras_residual_model(
     delta_scale: float = 0.4,
 ) -> keras.Model:
     """
-    Build a Keras residual classifier anchored on Stage 1's logit(p_indep_any).
+    Build a Keras residual classifier anchored on Player Goal Scorer's logit(p_indep_any).
 
     Output = sigmoid(w * logit_p_indep + b + delta_scale * tanh(MLP(features)))
     """
     logit_in = keras.Input(shape=(1,), name="logit_p_indep")
     ctx_in = keras.Input(shape=(n_features,), name="context_features")
 
-    # Anchor starts at identity on Stage 1 logit so strong Stage 1 priors are preserved
+    # Anchor starts at identity on Player Goal Scorer logit so strong individual priors are preserved
     anchor = keras.layers.Dense(
         1,
         kernel_initializer=keras.initializers.Constant(1.0),
         bias_initializer=keras.initializers.Zeros(),
-        name="stage1_anchor",
+        name="goal_scorer_anchor",
     )(logit_in)
 
     x = ctx_in
@@ -279,16 +279,16 @@ def _save_streak_plot(
 
     ax.set_xlabel("Consecutive Days (Streak Length)")
     ax.set_ylabel("Rolling Streak Survival Rate (%)")
-    ax.set_title("Tim Hortons Streak Survival Rate (1–7 Days, Clean OOF)")
+    ax.set_title("Lineup Streak Optimizer — 1–7 Day Streak Survival Rate (OOF)")
     ax.set_xticks(ks)
     ax.grid(alpha=0.3)
     ax.legend()
     fig.tight_layout()
-    fig.savefig(plots_dir / "stage2_streak_survival.png", dpi=150)
+    fig.savefig(plots_dir / "lineup_streak_survival.png", dpi=150)
     plt.close(fig)
 
 
-def train_stage2(
+def train_lineup_optimizer(
     data_dir: Path = DATA_DIR,
     models_dir: Path = MODELS_DIR,
     results_dir: Path = RESULTS_DIR,
@@ -296,13 +296,13 @@ def train_stage2(
     n_splits: int = 5,
     tune_trials: int = 12,
 ) -> dict[str, Any]:
-    """Train & compare Stage 2 models with GroupKFold(slate_date) and simulate 7-day streaks."""
+    """Train & compare Lineup Streak Optimizer models with GroupKFold(slate_date) and simulate 7-day streaks."""
     ensure_directories()
-    combos = pd.read_parquet(data_dir / "stage2_combos.parquet")
+    combos = pd.read_parquet(data_dir / "lineup_combos.parquet")
     if combos.empty:
-        raise ValueError("stage2_combos.parquet is empty.")
+        raise ValueError("lineup_combos.parquet is empty.")
 
-    X_df = combos[STAGE2_FEATURE_COLUMNS]
+    X_df = combos[LINEUP_OPTIMIZER_FEATURE_COLUMNS]
     X_np = X_df.to_numpy(dtype=np.float32)
     logit_np = combos[["logit_p_indep"]].to_numpy(dtype=np.float32)
     y = combos["any_scored"].to_numpy(dtype=np.int32)
@@ -335,7 +335,7 @@ def train_stage2(
             "delta_scale": 0.4,
         }
 
-    with open(models_dir / "stage2_keras_best_params.json", "w", encoding="utf-8") as fh:
+    with open(models_dir / "lineup_optimizer_best_params.json", "w", encoding="utf-8") as fh:
         json.dump(best_keras_params, fh, indent=2)
 
     # 2. 5-Fold GroupKFold OOF Evaluation: Keras Residual (BCE) + Keras Residual (ListNet Ranking)
@@ -413,7 +413,7 @@ def train_stage2(
 
     streak_results = {
         "random_combo_expected_daily_hit": round(float(daily_random_ev), 4),
-        "stage1_indep_top1": simulate_streak_windows(top_indep["any_scored"], streak_len=7),
+        "goal_scorer_indep_top1": simulate_streak_windows(top_indep["any_scored"], streak_len=7),
         "keras_residual_top1": simulate_streak_windows(top_keras_res["any_scored"], streak_len=7),
         "keras_listnet_top1": simulate_streak_windows(top_listnet_hits, streak_len=7),
     }
@@ -428,12 +428,12 @@ def train_stage2(
         [logit_np, X_full_s],
         y,
         validation_split=0.1,
-        epochs=25,
+        epochs=50,
         batch_size=4096,
         callbacks=[cb_final],
         verbose=0,
     )
-    keras_model_path = models_dir / "stage2_keras_residual.keras"
+    keras_model_path = models_dir / "lineup_optimizer_residual.keras"
     final_keras.save(keras_model_path)
 
     artifact = {
@@ -441,11 +441,11 @@ def train_stage2(
         "keras_model_path": str(keras_model_path),
         "keras_scaler": final_scaler,
         "keras_best_params": best_keras_params,
-        "feature_columns": STAGE2_FEATURE_COLUMNS,
+        "feature_columns": LINEUP_OPTIMIZER_FEATURE_COLUMNS,
         "combo_metrics": combo_metrics,
         "streak_results": streak_results,
     }
-    with open(models_dir / "stage2_streak_mlp.pkl", "wb") as fh:
+    with open(models_dir / "lineup_optimizer_mlp.pkl", "wb") as fh:
         pickle.dump(artifact, fh)
 
     summary = {
@@ -453,11 +453,11 @@ def train_stage2(
         "combo_metrics": combo_metrics,
         "streak_backtest": streak_results,
     }
-    with open(results_dir / "stage2_streak_backtest.json", "w", encoding="utf-8") as fh:
+    with open(results_dir / "lineup_streak_backtest.json", "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2)
 
     lines = [
-        "STAGE 2 (KERAS RESIDUAL + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)",
+        "LINEUP STREAK OPTIMIZER (ANCHORED NEURAL NET + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)",
         f"Slates: {unique_dates:,} | Total P1xP2xP3 Combos: {len(combos):,}",
         f"Best Keras Params: {best_keras_params}",
         "",
@@ -471,9 +471,9 @@ def train_stage2(
         "",
         "Daily & 7-Day Rolling Streak Results:",
         f"  Random Combo Daily Hit : {streak_results['random_combo_expected_daily_hit']*100:.2f}%",
-        f"  Stage 1 Indep Top-1    : daily={streak_results['stage1_indep_top1']['daily_hit_rate']*100:.2f}% | "
-        f"7-day streak={streak_results['stage1_indep_top1']['streak_7d_rate']*100:.2f}% "
-        f"({streak_results['stage1_indep_top1'].get('streak_7d_wins', 0)}/{streak_results['stage1_indep_top1']['windows_7d']})",
+        f"  Goal Scorer Indep Top-1    : daily={streak_results['goal_scorer_indep_top1']['daily_hit_rate']*100:.2f}% | "
+        f"7-day streak={streak_results['goal_scorer_indep_top1']['streak_7d_rate']*100:.2f}% "
+        f"({streak_results['goal_scorer_indep_top1'].get('streak_7d_wins', 0)}/{streak_results['goal_scorer_indep_top1']['windows_7d']})",
         f"  Keras Residual Top-1   : daily={streak_results['keras_residual_top1']['daily_hit_rate']*100:.2f}% | "
         f"7-day streak={streak_results['keras_residual_top1']['streak_7d_rate']*100:.2f}% "
         f"({streak_results['keras_residual_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_residual_top1']['windows_7d']})",
@@ -481,13 +481,13 @@ def train_stage2(
         f"7-day streak={streak_results['keras_listnet_top1']['streak_7d_rate']*100:.2f}% "
         f"({streak_results['keras_listnet_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_listnet_top1']['windows_7d']})",
     ]
-    (results_dir / "stage2_streak_backtest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (results_dir / "lineup_streak_backtest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     _save_streak_plot(
         {
-            "Stage 1 Indep Top-1": top_indep["any_scored"],
-            "Keras Residual (BCE)": top_keras_res["any_scored"],
-            "Keras ListNet Rank": top_listnet_hits,
+            "Player Goal Scorer (Analytical)": top_indep["any_scored"],
+            "Lineup Streak Optimizer (Anchored Neural Net)": top_keras_res["any_scored"],
+            "Lineup Streak Optimizer (ListNet)": top_listnet_hits,
         },
         plots_dir=plots_dir,
     )
@@ -495,11 +495,11 @@ def train_stage2(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Stage 2 Keras Residual streak optimizer.")
+    parser = argparse.ArgumentParser(description="Train Lineup Streak Optimizer (Anchored Neural Net).")
     parser.add_argument("--splits", type=int, default=5)
     parser.add_argument("--tune-trials", type=int, default=12)
     args = parser.parse_args()
-    summary = train_stage2(n_splits=args.splits, tune_trials=args.tune_trials)
+    summary = train_lineup_optimizer(n_splits=args.splits, tune_trials=args.tune_trials)
     print(json.dumps(summary, indent=2))
 
 

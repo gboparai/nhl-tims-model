@@ -1,1 +1,1 @@
-"""Pre-game feature engineering for Stage 1 and Stage 2."""
+"""Pre-game feature engineering for the Player Goal Scorer and Lineup Streak Optimizer."""

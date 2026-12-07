@@ -16,7 +16,7 @@ RESULTS_DIR = MODEL_ROOT / "results"
 PLOTS_DIR = MODEL_ROOT / "plots"
 
 # Reused baseline hyperparameters from nhl-xg-model/models/xgb_combined_gpu_random.pkl
-STAGE1_BASELINE_XGB_PARAMS = {
+GOAL_SCORER_BASELINE_XGB_PARAMS = {
     "objective": "binary:logistic",
     "eval_metric": "logloss",
     "tree_method": "hist",

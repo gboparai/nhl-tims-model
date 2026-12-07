@@ -1,4 +1,4 @@
-STAGE 1 EVALUATION SUMMARY
+PLAYER GOAL SCORER MODEL EVALUATION SUMMARY
 Selected Model : ensemble_xgb_logit_isotonic
 Split Rows     : fit=158,543 | calib=22,993 | holdout=84,636
 

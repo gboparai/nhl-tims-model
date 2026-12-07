@@ -1,4 +1,4 @@
-"""Live slate inference using trained Stage 1 (XGBoost) and Stage 2 (MLP) artifacts."""
+"""Live slate inference using the Player Goal Scorer Model, Anytime Goal Scorer odds blend, and Lineup Streak Optimizer."""
 
 from __future__ import annotations
 
@@ -14,16 +14,16 @@ from sqlalchemy import create_engine, text
 
 from tims_model.config import MODELS_DIR, get_database_url
 from tims_model.data.export_from_db import _merge_intervals, _overlap_seconds, compute_pp_intervals_by_team
-from tims_model.features.build_stage1_features import STAGE1_FEATURE_COLUMNS, build_stage1_feature_table
-from tims_model.models.stage2_combinations import STAGE2_FEATURE_COLUMNS, build_combinations_from_scored_slates
+from tims_model.features.build_goal_scorer_features import GOAL_SCORER_FEATURE_COLUMNS, build_goal_scorer_feature_table
+from tims_model.models.lineup_combinations import LINEUP_OPTIMIZER_FEATURE_COLUMNS, build_combinations_from_scored_slates
 
 
 def _load_artifacts(models_dir: Path = MODELS_DIR) -> tuple[dict[str, Any], dict[str, Any]]:
-    s1_path = models_dir / "stage1_xgb_calibrated.pkl"
-    s2_path = models_dir / "stage2_streak_mlp.pkl"
+    s1_path = models_dir / "goal_scorer_xgb_calibrated.pkl"
+    s2_path = models_dir / "lineup_optimizer_mlp.pkl"
     if not s1_path.exists() or not s2_path.exists():
         raise FileNotFoundError(
-            "Trained Stage 1/2 model artifacts not found in nhl-tims-model/models/. "
+            "Trained Player Goal Scorer / Lineup Streak Optimizer artifacts not found in nhl-tims-model/models/. "
             "Run train_pipeline.py first."
         )
     with open(s1_path, "rb") as fh:
@@ -524,7 +524,7 @@ def recommend_slate(
 
     synth_odds_df = pd.DataFrame(synth_odds_rows) if synth_odds_rows else None
 
-    feat_all = build_stage1_feature_table(
+    feat_all = build_goal_scorer_feature_table(
         full_sk,
         full_tg,
         players_df,
@@ -534,12 +534,12 @@ def recommend_slate(
     )
     today_feats = feat_all[feat_all["game_date"] == slate_date].copy()
 
-    # Predict Stage 1 probabilities (using per-tier calibrators when available)
+    # Predict Player Goal Scorer probabilities (using per-tier calibrators when available)
     tier_cals = s1_art.get("tier_calibrators") or {}
     base_est = s1_art.get("base_estimator")
-    today_feats["p_score"] = s1_art["calibrator"].predict_proba(today_feats[STAGE1_FEATURE_COLUMNS])[:, 1]
+    today_feats["p_score"] = s1_art["calibrator"].predict_proba(today_feats[GOAL_SCORER_FEATURE_COLUMNS])[:, 1]
     if tier_cals and base_est is not None:
-        today_feats["raw_p_score"] = base_est.predict_proba(today_feats[STAGE1_FEATURE_COLUMNS])[:, 1]
+        today_feats["raw_p_score"] = base_est.predict_proba(today_feats[GOAL_SCORER_FEATURE_COLUMNS])[:, 1]
         scored_slates = slate_df.merge(
             today_feats[
                 [
@@ -587,6 +587,62 @@ def recommend_slate(
             how="inner",
         )
 
+    # Blend Player Goal Scorer probabilities with live/cached Anytime Goal Scorer market odds (50/50)
+    _PLAYER_ODDS_BLEND_WEIGHT = 0.50
+    _ONE_WAY_DEVIG_FACTOR = 0.9280
+    sportsbook_odds_map: dict[int, str] = {}
+    try:
+        with engine.connect() as conn:
+            pgo_db = pd.read_sql(
+                text(
+                    "SELECT player_id, over_odds, raw_implied_prob, novig_implied_prob "
+                    "FROM player_goal_odds WHERE game_date = :gd AND player_id IS NOT NULL"
+                ),
+                conn,
+                params={"gd": slate_date},
+            )
+    except Exception:
+        pgo_db = pd.DataFrame()
+
+    if pgo_db.empty:
+        try:
+            from routers.services.odds_service import (
+                fetch_espn_live_player_goal_odds,
+                save_player_goal_odds,
+            )
+
+            live_pgo = fetch_espn_live_player_goal_odds(slate_date=slate_date)
+            if live_pgo:
+                save_player_goal_odds(live_pgo)
+                pgo_db = pd.DataFrame(live_pgo)
+                pgo_db = pgo_db[pgo_db["player_id"].notna()]
+        except Exception:
+            pgo_db = pd.DataFrame()
+
+    if not pgo_db.empty:
+        pgo_db["market_p_goal"] = pgo_db["novig_implied_prob"].fillna(
+            pgo_db["raw_implied_prob"] * _ONE_WAY_DEVIG_FACTOR
+        )
+        pgo_map = (
+            pgo_db.dropna(subset=["player_id", "market_p_goal"])
+            .drop_duplicates("player_id")
+            .set_index("player_id")["market_p_goal"]
+            .to_dict()
+        )
+        if "over_odds" in pgo_db.columns:
+            for r_pgo in pgo_db.dropna(subset=["player_id", "over_odds"]).drop_duplicates("player_id").itertuples(index=False):
+                ov_val = int(round(float(r_pgo.over_odds)))
+                sportsbook_odds_map[int(r_pgo.player_id)] = f"+{ov_val}" if ov_val > 0 else str(ov_val)
+        scored_slates["p_score"] = [
+            float(
+                (1.0 - _PLAYER_ODDS_BLEND_WEIGHT) * float(r.p_score)
+                + _PLAYER_ODDS_BLEND_WEIGHT * float(pgo_map[int(r.player_id)])
+            )
+            if int(r.player_id) in pgo_map
+            else float(r.p_score)
+            for r in scored_slates.itertuples(index=False)
+        ]
+
     combos = build_combinations_from_scored_slates(scored_slates, max_per_tier=None)
     if combos.empty:
         top_combos: list[dict[str, Any]] = []
@@ -595,24 +651,36 @@ def recommend_slate(
             import keras
 
             k_model = keras.models.load_model(s2_art["keras_model_path"])
-            X_s = s2_art["keras_scaler"].transform(combos[STAGE2_FEATURE_COLUMNS].to_numpy(dtype=np.float32)).astype(np.float32)
+            X_s = s2_art["keras_scaler"].transform(combos[LINEUP_OPTIMIZER_FEATURE_COLUMNS].to_numpy(dtype=np.float32)).astype(np.float32)
             L_in = combos[["logit_p_indep"]].to_numpy(dtype=np.float32)
             combos["mlp_prob"] = k_model.predict([L_in, X_s], batch_size=4096, verbose=0).ravel()
         else:
             model_obj = s2_art.get("sklearn_model") or s2_art.get("model")
-            combos["mlp_prob"] = model_obj.predict_proba(combos[STAGE2_FEATURE_COLUMNS].to_numpy(dtype=np.float32))[:, 1]
+            combos["mlp_prob"] = model_obj.predict_proba(combos[LINEUP_OPTIMIZER_FEATURE_COLUMNS].to_numpy(dtype=np.float32))[:, 1]
         combos.sort_values(["mlp_prob", "p_indep_any"], ascending=False, inplace=True)
         top_combos = [
             {
                 "rank": rank_idx,
-                "pick_1": {"nhl_player_id": int(r.p1_id), "player_name": r.p1_name, "p_score": round(float(r.P1_prob), 4)},
-                "pick_2": {"nhl_player_id": int(r.p2_id), "player_name": r.p2_name, "p_score": round(float(r.P2_prob), 4)},
-                "pick_3": {"nhl_player_id": int(r.p3_id), "player_name": r.p3_name, "p_score": round(float(r.P3_prob), 4)},
-                "mlp_any_score_prob": round(float(r.mlp_prob), 4),
-                "indep_any_score_prob": round(float(r.p_indep_any), 4),
-                "same_team_count": int(r.same_team_1_2 + r.same_team_2_3 + r.same_team_1_3),
-                "same_game_count": int(r.same_game_1_2 + r.same_game_2_3 + r.same_game_1_3),
-                "opp_b2b_count": int(r.opp_b2b_count),
+                "pick_1": {
+                    "nhl_player_id": int(r.p1_id),
+                    "player_name": r.p1_name,
+                    "goal_probability": round(float(r.P1_prob), 4),
+                    "sportsbook_goal_odds": sportsbook_odds_map.get(int(r.p1_id)),
+                },
+                "pick_2": {
+                    "nhl_player_id": int(r.p2_id),
+                    "player_name": r.p2_name,
+                    "goal_probability": round(float(r.P2_prob), 4),
+                    "sportsbook_goal_odds": sportsbook_odds_map.get(int(r.p2_id)),
+                },
+                "pick_3": {
+                    "nhl_player_id": int(r.p3_id),
+                    "player_name": r.p3_name,
+                    "goal_probability": round(float(r.P3_prob), 4),
+                    "sportsbook_goal_odds": sportsbook_odds_map.get(int(r.p3_id)),
+                },
+                "lineup_hit_probability": round(float(r.mlp_prob), 4),
+                "independent_hit_probability": round(float(r.p_indep_any), 4),
             }
             for rank_idx, r in enumerate(combos.head(top_n).itertuples(index=False), start=1)
         ]
@@ -626,7 +694,8 @@ def recommend_slate(
                 "player_name": r.player_name,
                 "team_abbrev": r.team_abbrev,
                 "opponent_abbrev": r.opponent_abbrev,
-                "p_score": round(float(r.p_score), 4),
+                "goal_probability": round(float(r.p_score), 4),
+                "sportsbook_goal_odds": sportsbook_odds_map.get(int(r.nhl_player_id)),
             }
             for r in sub.itertuples(index=False)
         ]

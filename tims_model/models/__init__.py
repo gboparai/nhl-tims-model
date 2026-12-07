@@ -1,1 +1,1 @@
-"""Stage 1 (XGBoost) and Stage 2 (MLP) models and evaluation."""
+"""Player Goal Scorer (XGBoost + Logit) and Lineup Streak Optimizer (Anchored Neural Net) models."""

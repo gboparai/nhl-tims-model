@@ -1,4 +1,4 @@
-"""Stage 1: Individual Goal Probability Model (XGBoost + Calibration + Holdout Eval)."""
+"""Player Goal Scorer Model (XGBoost + Logit Ensemble + Calibration + Holdout Eval)."""
 
 from __future__ import annotations
 
@@ -30,10 +30,10 @@ from tims_model.config import (
     MODELS_DIR,
     PLOTS_DIR,
     RESULTS_DIR,
-    STAGE1_BASELINE_XGB_PARAMS,
+    GOAL_SCORER_BASELINE_XGB_PARAMS,
     ensure_directories,
 )
-from tims_model.features.build_stage1_features import STAGE1_FEATURE_COLUMNS
+from tims_model.features.build_goal_scorer_features import GOAL_SCORER_FEATURE_COLUMNS
 
 
 class EnsembleScorer(BaseEstimator, ClassifierMixin):
@@ -173,29 +173,32 @@ def _save_plots(
     # 1. Calibration curve
     fig, ax = plt.subplots(figsize=(7, 5))
     ax.plot([0, 1], [0, 1], "k--", label="Perfectly Calibrated")
-    for label, probs in [("Raw XGBoost", prob_raw), ("Isotonic Calibrated", prob_cal)]:
+    for label, probs in [
+        ("Player Goal Scorer (Raw Ensemble)", prob_raw),
+        ("Player Goal Scorer (Isotonic Calibrated)", prob_cal),
+    ]:
         frac_pos, mean_pred = calibration_curve(y_true, probs, n_bins=10, strategy="quantile")
         ax.plot(mean_pred, frac_pos, marker="o", label=label)
-    ax.set_xlabel("Mean Predicted P(score)")
+    ax.set_xlabel("Mean Predicted Goal Probability")
     ax.set_ylabel("Observed Goal Rate")
-    ax.set_title("Stage 1 Calibration Curve (Holdout)")
+    ax.set_title("Player Goal Scorer Model — Calibration Curve (Holdout)")
     ax.legend()
     fig.tight_layout()
-    fig.savefig(plots_dir / "stage1_calibration.png", dpi=150)
+    fig.savefig(plots_dir / "goal_scorer_calibration.png", dpi=150)
     plt.close(fig)
 
     # 2. Top 20 Feature Importances
     importances = pd.Series(xgb_model.feature_importances_, index=feature_cols).sort_values(ascending=True).tail(20)
     fig, ax = plt.subplots(figsize=(8, 6))
     importances.plot(kind="barh", ax=ax)
-    ax.set_title("Stage 1 Top 20 XGBoost Feature Importances")
+    ax.set_title("Player Goal Scorer Model — Top 20 Features")
     ax.set_xlabel("Gain Importance")
     fig.tight_layout()
-    fig.savefig(plots_dir / "stage1_feature_importance.png", dpi=150)
+    fig.savefig(plots_dir / "goal_scorer_feature_importance.png", dpi=150)
     plt.close(fig)
 
 
-def train_stage1(
+def train_goal_scorer(
     data_dir: Path = DATA_DIR,
     models_dir: Path = MODELS_DIR,
     results_dir: Path = RESULTS_DIR,
@@ -203,23 +206,23 @@ def train_stage1(
     holdout_start_season: str = "20242025",
     tune_trials: int = 25,
 ) -> dict[str, Any]:
-    """Train baseline & tuned Stage 1 XGBoost classifiers, calibrate, and evaluate."""
+    """Train baseline & tuned Player Goal Scorer classifiers, calibrate, and evaluate."""
     ensure_directories()
 
-    df = pd.read_parquet(data_dir / "stage1_dataset.parquet")
+    df = pd.read_parquet(data_dir / "goal_scorer_dataset.parquet")
     tims_path = data_dir / "tims_picks.parquet"
     tims_df = pd.read_parquet(tims_path) if tims_path.exists() else pd.DataFrame()
 
     fit_df, calib_df, holdout_df = _split_temporal(df, holdout_start_season=holdout_start_season)
-    X_fit, y_fit = fit_df[STAGE1_FEATURE_COLUMNS], fit_df["scored"].to_numpy()
-    X_cal, y_cal = calib_df[STAGE1_FEATURE_COLUMNS], calib_df["scored"].to_numpy()
-    X_hold, y_hold = holdout_df[STAGE1_FEATURE_COLUMNS], holdout_df["scored"].to_numpy()
+    X_fit, y_fit = fit_df[GOAL_SCORER_FEATURE_COLUMNS], fit_df["scored"].to_numpy()
+    X_cal, y_cal = calib_df[GOAL_SCORER_FEATURE_COLUMNS], calib_df["scored"].to_numpy()
+    X_hold, y_hold = holdout_df[GOAL_SCORER_FEATURE_COLUMNS], holdout_df["scored"].to_numpy()
 
     # 1. Baseline XGBoost using reused nhl-xg-model hyperparameters
-    with open(models_dir / "stage1_baseline_params.json", "w", encoding="utf-8") as fh:
-        json.dump(STAGE1_BASELINE_XGB_PARAMS, fh, indent=2)
+    with open(models_dir / "goal_scorer_baseline_params.json", "w", encoding="utf-8") as fh:
+        json.dump(GOAL_SCORER_BASELINE_XGB_PARAMS, fh, indent=2)
 
-    base_xgb = XGBClassifier(**STAGE1_BASELINE_XGB_PARAMS)
+    base_xgb = XGBClassifier(**GOAL_SCORER_BASELINE_XGB_PARAMS)
     base_xgb.fit(X_fit, y_fit)
     base_hold_raw = base_xgb.predict_proba(X_hold)[:, 1]
     base_calibrator = CalibratedClassifierCV(FrozenEstimator(base_xgb), method="isotonic")
@@ -241,9 +244,9 @@ def train_stage1(
     if tune_trials > 0:
         best_params = _tune_xgb_optuna(X_fit, y_fit, X_cal, y_cal, n_trials=tune_trials)
     else:
-        best_params = dict(STAGE1_BASELINE_XGB_PARAMS)
+        best_params = dict(GOAL_SCORER_BASELINE_XGB_PARAMS)
 
-    with open(models_dir / "stage1_best_params.json", "w", encoding="utf-8") as fh:
+    with open(models_dir / "goal_scorer_best_params.json", "w", encoding="utf-8") as fh:
         json.dump(best_params, fh, indent=2)
 
     tuned_xgb = XGBClassifier(**best_params)
@@ -347,11 +350,11 @@ def train_stage1(
         "holdout_tims_slates": tims_holdout_metrics,
     }
 
-    with open(results_dir / "stage1_metrics.json", "w", encoding="utf-8") as fh:
+    with open(results_dir / "goal_scorer_metrics.json", "w", encoding="utf-8") as fh:
         json.dump(metrics_summary, fh, indent=2)
 
     lines = [
-        "STAGE 1 EVALUATION SUMMARY",
+        "PLAYER GOAL SCORER MODEL EVALUATION SUMMARY",
         f"Selected Model : {chosen_name}",
         f"Split Rows     : fit={len(fit_df):,} | calib={len(calib_df):,} | holdout={len(holdout_df):,}",
         "",
@@ -371,14 +374,14 @@ def train_stage1(
                 f"AUC={m['roc_auc']:.4f}  LogLoss={m['log_loss']:.4f}  Calib={m['calibration_pct']:.1f}%"
             )
 
-    (results_dir / "stage1_metrics.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (results_dir / "goal_scorer_metrics.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     _save_plots(
         y_true=y_hold,
         prob_raw=chosen_raw,
         prob_cal=chosen_cal,
         xgb_model=chosen_xgb,
-        feature_cols=STAGE1_FEATURE_COLUMNS,
+        feature_cols=GOAL_SCORER_FEATURE_COLUMNS,
         plots_dir=plots_dir,
     )
 
@@ -388,10 +391,10 @@ def train_stage1(
         "xgb_model": chosen_xgb,
         "calibrator": chosen_calibrator,
         "tier_calibrators": tier_calibrators,
-        "feature_columns": STAGE1_FEATURE_COLUMNS,
+        "feature_columns": GOAL_SCORER_FEATURE_COLUMNS,
         "metrics": metrics_summary,
     }
-    with open(models_dir / "stage1_xgb_calibrated.pkl", "wb") as fh:
+    with open(models_dir / "goal_scorer_xgb_calibrated.pkl", "wb") as fh:
         pickle.dump(artifact, fh)
 
     return metrics_summary
@@ -399,9 +402,9 @@ def train_stage1(
 
 def predict_skater_goal_probs(
     features_df: pd.DataFrame,
-    model_path: Path = MODELS_DIR / "stage1_xgb_calibrated.pkl",
+    model_path: Path = MODELS_DIR / "goal_scorer_xgb_calibrated.pkl",
 ) -> np.ndarray:
-    """Score a Stage 1 feature DataFrame with calibrated P(score >= 1 goal)."""
+    """Score a Player Goal Scorer feature DataFrame with calibrated P(score >= 1 goal)."""
     with open(model_path, "rb") as fh:
         artifact = pickle.load(fh)
     calibrator = artifact["calibrator"]
@@ -410,11 +413,11 @@ def predict_skater_goal_probs(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train and calibrate Stage 1 XGBoost model.")
+    parser = argparse.ArgumentParser(description="Train and calibrate Player Goal Scorer Model.")
     parser.add_argument("--holdout-season", default="20242025")
     parser.add_argument("--tune-trials", type=int, default=25)
     args = parser.parse_args()
-    summary = train_stage1(
+    summary = train_goal_scorer(
         holdout_start_season=args.holdout_season,
         tune_trials=args.tune_trials,
     )

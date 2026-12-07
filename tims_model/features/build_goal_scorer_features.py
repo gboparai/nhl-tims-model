@@ -1,4 +1,4 @@
-"""Pre-game feature engineering for Stage 1 (zero data leakage)."""
+"""Pre-game feature engineering for the Player Goal Scorer Model (zero data leakage)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pandas as pd
 from tims_model.config import DATA_DIR
 
 
-STAGE1_FEATURE_COLUMNS = [
+GOAL_SCORER_FEATURE_COLUMNS = [
     # Skater L5
     "sk_l5_xg_per_60",
     "sk_l5_xg_5v5_per_60",
@@ -231,7 +231,7 @@ def _compute_goalie_features(goalie_games: pd.DataFrame) -> pd.DataFrame:
     ]
 
 
-def build_stage1_feature_table(
+def build_goal_scorer_feature_table(
     skater_games: pd.DataFrame,
     team_games: pd.DataFrame,
     players: pd.DataFrame,
@@ -240,7 +240,7 @@ def build_stage1_feature_table(
     game_odds: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
-    Build strictly pre-game Stage 1 feature table from exported base datasets.
+    Build strictly pre-game Player Goal Scorer feature table from exported base datasets.
 
     Parameters
     ----------
@@ -508,16 +508,16 @@ def build_stage1_feature_table(
         "opponent_team_id",
         "goals",
         "scored",
-        *STAGE1_FEATURE_COLUMNS,
+        *GOAL_SCORER_FEATURE_COLUMNS,
     ]
     out = sk[keep_cols].sort_values(["game_date", "game_id", "player_id"]).reset_index(drop=True)
-    for col in STAGE1_FEATURE_COLUMNS:
+    for col in GOAL_SCORER_FEATURE_COLUMNS:
         out[col] = out[col].astype("float32")
     return out
 
 
 def run_feature_build(data_dir: Path = DATA_DIR, min_prior_games: int = 3) -> Path:
-    """Read exported Parquet tables and write stage1_dataset.parquet."""
+    """Read exported Parquet tables and write goal_scorer_dataset.parquet."""
     skater_games = pd.read_parquet(data_dir / "skater_games.parquet")
     team_games = pd.read_parquet(data_dir / "team_games.parquet")
     players = pd.read_parquet(data_dir / "players.parquet")
@@ -526,7 +526,7 @@ def run_feature_build(data_dir: Path = DATA_DIR, min_prior_games: int = 3) -> Pa
     odds_path = data_dir / "game_odds.parquet"
     game_odds = pd.read_parquet(odds_path) if odds_path.exists() else None
 
-    feat_df = build_stage1_feature_table(
+    feat_df = build_goal_scorer_feature_table(
         skater_games=skater_games,
         team_games=team_games,
         players=players,
@@ -534,11 +534,11 @@ def run_feature_build(data_dir: Path = DATA_DIR, min_prior_games: int = 3) -> Pa
         goalie_games=goalie_games,
         game_odds=game_odds,
     )
-    out_path = data_dir / "stage1_dataset.parquet"
+    out_path = data_dir / "goal_scorer_dataset.parquet"
     feat_df.to_parquet(out_path, index=False)
     return out_path
 
 
 if __name__ == "__main__":
     path = run_feature_build()
-    print(f"Wrote Stage 1 dataset to {path}")
+    print(f"Wrote Player Goal Scorer dataset to {path}")

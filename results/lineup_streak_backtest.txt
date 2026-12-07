@@ -1,4 +1,4 @@
-STAGE 2 (KERAS RESIDUAL + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)
+LINEUP STREAK OPTIMIZER (ANCHORED NEURAL NET + OPTUNA) 7-DAY STREAK BACKTEST (GroupKFold by Date)
 Slates: 941 | Total P1xP2xP3 Combos: 923,101
 Best Keras Params: {'n_layers': 1, 'units': 128, 'activation': 'relu', 'dropout': 0.28541149995919196, 'l2_reg': 0.001319994226153501, 'learning_rate': 0.002332693888014636, 'delta_scale': 0.6513257253458647}
 
@@ -8,6 +8,6 @@ Combo-Level OOF Metrics:
 
 Daily & 7-Day Rolling Streak Results:
   Random Combo Daily Hit : 54.66%
-  Stage 1 Indep Top-1    : daily=64.08% | 7-day streak=4.71% (44/935)
+  Goal Scorer Indep Top-1    : daily=64.08% | 7-day streak=4.71% (44/935)
   Keras Residual Top-1   : daily=64.19% | 7-day streak=5.56% (52/935)
   Keras ListNet Top-1    : daily=60.57% | 7-day streak=2.67% (25/935)

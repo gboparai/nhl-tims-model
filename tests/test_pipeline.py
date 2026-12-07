@@ -1,4 +1,4 @@
-"""Unit tests for Stage 1 leakage prevention and Stage 2 combination/streak logic."""
+"""Unit tests for Player Goal Scorer leakage prevention and Lineup Streak Optimizer combination/streak logic."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ if str(MODEL_ROOT) not in sys.path:
     sys.path.insert(0, str(MODEL_ROOT))
 
 from tims_model.data.export_from_db import compute_pp_intervals_by_team
-from tims_model.features.build_stage1_features import build_stage1_feature_table
-from tims_model.models.stage2_combinations import STAGE2_FEATURE_COLUMNS, build_combinations_from_scored_slates
-from tims_model.models.stage2_mlp import build_keras_residual_model, simulate_streak_windows
+from tims_model.features.build_goal_scorer_features import build_goal_scorer_feature_table
+from tims_model.models.lineup_combinations import LINEUP_OPTIMIZER_FEATURE_COLUMNS, build_combinations_from_scored_slates
+from tims_model.models.lineup_optimizer_mlp import build_keras_residual_model, simulate_streak_windows
 
 
-def test_stage1_features_have_zero_future_leakage():
+def test_goal_scorer_features_have_zero_future_leakage():
     # 5 games for player 1 on team 10 vs team 20
     dates = ["2024-10-01", "2024-10-03", "2024-10-05", "2024-10-07", "2024-10-09"]
     sk_rows = []
@@ -93,7 +93,7 @@ def test_stage1_features_have_zero_future_leakage():
         [{"player_id": 1001, "position": "C", "birth_date": "1997-01-13"}]
     )
 
-    feats_orig = build_stage1_feature_table(
+    feats_orig = build_goal_scorer_feature_table(
         pd.DataFrame(sk_rows),
         pd.DataFrame(tg_rows),
         players_df,
@@ -133,7 +133,7 @@ def test_compute_pp_intervals_truncates_on_pp_goal():
     assert pp[(10, 1)] == [(300, 345)]
 
 
-def test_stage2_combinations_and_streak_windows():
+def test_lineup_combinations_and_streak_windows():
     slates = pd.DataFrame(
         [
             {
@@ -206,9 +206,9 @@ def test_stage2_combinations_and_streak_windows():
 def test_keras_residual_model_forward_shape():
     import numpy as np
 
-    model = build_keras_residual_model(n_features=len(STAGE2_FEATURE_COLUMNS), n_layers=2, units=32)
+    model = build_keras_residual_model(n_features=len(LINEUP_OPTIMIZER_FEATURE_COLUMNS), n_layers=2, units=32)
     L = np.array([[0.2], [-0.5]], dtype=np.float32)
-    X = np.zeros((2, len(STAGE2_FEATURE_COLUMNS)), dtype=np.float32)
+    X = np.zeros((2, len(LINEUP_OPTIMIZER_FEATURE_COLUMNS)), dtype=np.float32)
     preds = model.predict([L, X], verbose=0)
     assert preds.shape == (2, 1)
     assert np.all((preds > 0.0) & (preds < 1.0))
