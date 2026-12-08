@@ -668,7 +668,16 @@ def recommend_slate(
             keras_path = models_dir / "lineup_optimizer_residual.keras"
             if not keras_path.exists():
                 keras_path = Path(s2_art["keras_model_path"])
-            k_model = keras.models.load_model(keras_path)
+            try:
+                k_model = keras.models.load_model(keras_path)
+            except (TypeError, ValueError):
+                from tims_model.models.lineup_optimizer_mlp import build_keras_residual_model
+
+                k_model = build_keras_residual_model(
+                    n_features=len(LINEUP_OPTIMIZER_FEATURE_COLUMNS),
+                    **s2_art["keras_best_params"],
+                )
+                k_model.load_weights(keras_path)
             X_s = s2_art["keras_scaler"].transform(combos[LINEUP_OPTIMIZER_FEATURE_COLUMNS].to_numpy(dtype=np.float32)).astype(np.float32)
             L_in = combos[["logit_p_indep"]].to_numpy(dtype=np.float32)
             combos["mlp_prob"] = k_model.predict([L_in, X_s], batch_size=4096, verbose=0).ravel()
