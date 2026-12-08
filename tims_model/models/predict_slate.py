@@ -28,6 +28,13 @@ def _load_artifacts(models_dir: Path = MODELS_DIR) -> tuple[dict[str, Any], dict
         )
     with open(s1_path, "rb") as fh:
         s1_art = pickle.load(fh)
+    # Compatibility shim when unpickling sklearn 1.8 LogisticRegression on sklearn 1.7 (Python 3.10)
+    base_est = s1_art.get("base_estimator")
+    logit_pipe = getattr(base_est, "logit_model", None)
+    if logit_pipe is not None and hasattr(logit_pipe, "steps"):
+        lr = logit_pipe.steps[-1][1]
+        if not hasattr(lr, "multi_class"):
+            lr.multi_class = "auto"
     with open(s2_path, "rb") as fh:
         s2_art = pickle.load(fh)
     return s1_art, s2_art
