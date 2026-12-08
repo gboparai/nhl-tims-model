@@ -126,10 +126,10 @@ Using ESPN `propBets` (`70,176` player-game Anytime Goal Scorer / Total Goals 0.
 
 ### Lineup Selection Holdout (`330` Slates ≥ `2024-10-01`, `324` 7-Day Windows)
 
-| Strategy (`w_mkt`) | Daily Hit Rate | 7-Day Streak Wins | 7-Day Streak Rate |
+| Strategy (`w_mkt`) | Daily Hit Rate | Overlapping 7-Day Windows | Completed 7-Day Streaks (Reset-on-7) |
 | :--- | :---: | :---: | :---: |
-| Pure Player Goal Scorer Model (`0.00`) | 65.15% | 19 / 324 | 5.86% |
-| Pure Sportsbook Market (`1.00`) | **68.79%** | 20 / 324 | 6.17% |
-| **50/50 Blend (`0.50` Model + `0.50` Market)** | **67.27%** | **24 / 324** | **7.41%** |
+| Pure Player Goal Scorer Model (`0.00`) | 65.15% | 19 / 324 (5.86%) | 7 |
+| Pure Sportsbook Market (`1.00`) | **68.79%** | 20 / 324 (6.17%) | 7 |
+| **50/50 Blend (`0.50` Model + `0.50` Market)** | **67.27%** | **24 / 324 (7.41%)** | **9** |
 
 ![Holdout Player Goal Odds Blend](plots/lineup_player_odds_blend.png)

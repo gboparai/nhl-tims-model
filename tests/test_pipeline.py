@@ -197,10 +197,14 @@ def test_lineup_combinations_and_streak_windows():
     assert row["any_scored"] == 1
     assert abs(row["p_indep_any"] - (1 - 0.60 * 0.75 * 0.85)) < 1e-6
 
-    hits = pd.Series([1, 1, 1, 1, 1, 1, 1, 0, 1])
+    hits = pd.Series([1, 1, 1, 1, 1, 1, 1, 1, 0, 1])
     streak = simulate_streak_windows(hits, streak_len=7)
-    assert streak["windows_7d"] == 3
-    assert streak["streak_7d_wins"] == 1
+    assert streak["windows_7d"] == 4
+    assert streak["streak_7d_wins"] == 2
+    assert streak["streak_7d_completed"] == 1
+
+    hits_14 = pd.Series([1] * 14)
+    assert simulate_streak_windows(hits_14, streak_len=7)["streak_7d_completed"] == 2
 
 
 def test_keras_residual_model_forward_shape():

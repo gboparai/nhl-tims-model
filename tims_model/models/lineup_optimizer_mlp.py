@@ -27,11 +27,18 @@ from tims_model.models.lineup_combinations import LINEUP_OPTIMIZER_FEATURE_COLUM
 
 
 def simulate_streak_windows(daily_hits: pd.Series, streak_len: int = 7) -> dict[str, Any]:
-    """Compute daily hit rate and rolling N-day streak survival rate."""
+    """Compute daily hit rate, rolling N-day windows, and reset-on-N completed streaks."""
     hits = daily_hits.astype(int).to_numpy()
     n_days = len(hits)
     if n_days == 0:
-        return {"days": 0, "daily_hit_rate": 0.0, "windows_7d": 0, "streak_7d_rate": 0.0}
+        return {
+            "days": 0,
+            "daily_hit_rate": 0.0,
+            "windows_7d": 0,
+            "streak_7d_wins": 0,
+            "streak_7d_rate": 0.0,
+            "streak_7d_completed": 0,
+        }
 
     daily_rate = float(np.mean(hits))
     if n_days < streak_len:
@@ -39,19 +46,33 @@ def simulate_streak_windows(daily_hits: pd.Series, streak_len: int = 7) -> dict[
             "days": n_days,
             "daily_hit_rate": round(daily_rate, 4),
             "windows_7d": 0,
+            "streak_7d_wins": 0,
             "streak_7d_rate": 0.0,
+            "streak_7d_completed": 0,
         }
 
     window_wins = [
         int(np.all(hits[i : i + streak_len] == 1))
         for i in range(n_days - streak_len + 1)
     ]
+    completed = 0
+    cur_run = 0
+    for h in hits:
+        if h == 1:
+            cur_run += 1
+            if cur_run == streak_len:
+                completed += 1
+                cur_run = 0
+        else:
+            cur_run = 0
+
     return {
         "days": n_days,
         "daily_hit_rate": round(daily_rate, 4),
         "windows_7d": len(window_wins),
         "streak_7d_wins": int(sum(window_wins)),
         "streak_7d_rate": round(float(np.mean(window_wins)), 4),
+        "streak_7d_completed": completed,
     }
 
 
@@ -473,13 +494,16 @@ def train_lineup_optimizer(
         f"  Random Combo Daily Hit : {streak_results['random_combo_expected_daily_hit']*100:.2f}%",
         f"  Goal Scorer Indep Top-1    : daily={streak_results['goal_scorer_indep_top1']['daily_hit_rate']*100:.2f}% | "
         f"7-day streak={streak_results['goal_scorer_indep_top1']['streak_7d_rate']*100:.2f}% "
-        f"({streak_results['goal_scorer_indep_top1'].get('streak_7d_wins', 0)}/{streak_results['goal_scorer_indep_top1']['windows_7d']})",
+        f"({streak_results['goal_scorer_indep_top1'].get('streak_7d_wins', 0)}/{streak_results['goal_scorer_indep_top1']['windows_7d']}, "
+        f"completed={streak_results['goal_scorer_indep_top1'].get('streak_7d_completed', 0)})",
         f"  Keras Residual Top-1   : daily={streak_results['keras_residual_top1']['daily_hit_rate']*100:.2f}% | "
         f"7-day streak={streak_results['keras_residual_top1']['streak_7d_rate']*100:.2f}% "
-        f"({streak_results['keras_residual_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_residual_top1']['windows_7d']})",
+        f"({streak_results['keras_residual_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_residual_top1']['windows_7d']}, "
+        f"completed={streak_results['keras_residual_top1'].get('streak_7d_completed', 0)})",
         f"  Keras ListNet Top-1    : daily={streak_results['keras_listnet_top1']['daily_hit_rate']*100:.2f}% | "
         f"7-day streak={streak_results['keras_listnet_top1']['streak_7d_rate']*100:.2f}% "
-        f"({streak_results['keras_listnet_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_listnet_top1']['windows_7d']})",
+        f"({streak_results['keras_listnet_top1'].get('streak_7d_wins', 0)}/{streak_results['keras_listnet_top1']['windows_7d']}, "
+        f"completed={streak_results['keras_listnet_top1'].get('streak_7d_completed', 0)})",
     ]
     (results_dir / "lineup_streak_backtest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
