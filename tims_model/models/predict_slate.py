@@ -604,7 +604,14 @@ def recommend_slate(
     except Exception:
         pgo_db = pd.DataFrame()
 
-    if pgo_db.empty:
+    need_live_pgo = pgo_db.empty
+    if not need_live_pgo and slate_date >= date.today().isoformat():
+        existing_pids = set(pgo_db["player_id"].dropna().astype(int).tolist())
+        slate_pids = set(scored_slates["nhl_player_id"].dropna().astype(int).tolist())
+        if len(slate_pids - existing_pids) > len(slate_pids) * 0.5:
+            need_live_pgo = True
+
+    if need_live_pgo:
         try:
             from routers.services.odds_service import (
                 fetch_espn_live_player_goal_odds,
@@ -617,7 +624,8 @@ def recommend_slate(
                 pgo_db = pd.DataFrame(live_pgo)
                 pgo_db = pgo_db[pgo_db["player_id"].notna()]
         except Exception:
-            pgo_db = pd.DataFrame()
+            if pgo_db.empty:
+                pgo_db = pd.DataFrame()
 
     if not pgo_db.empty:
         pgo_db["market_p_goal"] = pgo_db["novig_implied_prob"].fillna(
